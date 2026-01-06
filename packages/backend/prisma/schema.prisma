@@ -1,0 +1,142 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String
+  firstName     String
+  lastName      String
+  avatar        String?
+  timezone      String    @default("UTC")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  meetings      Meeting[]
+  participants  Participant[]
+  calendarConnections CalendarConnection[]
+  recordings    Recording[]
+  chatMessages  ChatMessage[]
+
+  @@index([email])
+}
+
+model Meeting {
+  id              String    @id @default(cuid())
+  title           String
+  description     String?
+  startTime       DateTime
+  endTime         DateTime
+  status          MeetingStatus @default(SCHEDULED)
+  roomId          String    @unique
+  hostId          String
+  host            User      @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  isRecurring     Boolean   @default(false)
+  recurrenceRule  String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  participants    Participant[]
+  recordings      Recording[]
+  chatMessages    ChatMessage[]
+
+  @@index([hostId])
+  @@index([startTime])
+  @@index([roomId])
+}
+
+enum MeetingStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model Participant {
+  id          String    @id @default(cuid())
+  meetingId   String
+  userId      String
+  meeting     Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt    DateTime?
+  leftAt      DateTime?
+  isHost      Boolean   @default(false)
+  status      ParticipantStatus @default(INVITED)
+
+  @@unique([meetingId, userId])
+  @@index([meetingId])
+  @@index([userId])
+}
+
+enum ParticipantStatus {
+  INVITED
+  ACCEPTED
+  DECLINED
+  JOINED
+  LEFT
+}
+
+model CalendarConnection {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider      CalendarProvider
+  accessToken   String
+  refreshToken  String?
+  tokenExpiry   DateTime?
+  calendarId    String?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([userId, provider])
+  @@index([userId])
+}
+
+enum CalendarProvider {
+  GOOGLE
+  OUTLOOK
+  APPLE
+}
+
+model Recording {
+  id          String    @id @default(cuid())
+  meetingId   String
+  userId      String
+  meeting     Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  url         String
+  duration    Int
+  fileSize    BigInt
+  status      RecordingStatus @default(PROCESSING)
+  createdAt   DateTime  @default(now())
+
+  @@index([meetingId])
+  @@index([userId])
+}
+
+enum RecordingStatus {
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model ChatMessage {
+  id          String    @id @default(cuid())
+  meetingId   String
+  userId      String
+  meeting     Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  content     String
+  createdAt   DateTime  @default(now())
+
+  @@index([meetingId])
+  @@index([createdAt])
+}
+
