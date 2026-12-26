@@ -14,10 +14,10 @@ const createMeetingSchema = z.object({
   participantIds: z.array(z.string()).optional(),
 });
 
-router.post('/', async (req: AuthRequest, res: Response) => {
+router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!req.user) {
-      return res.status(401).json({ error: 'Unauthorized' });
+      res.status(401).json({ error: 'Unauthorized' }); return;
     }
 
     const data = createMeetingSchema.parse(req.body);
@@ -39,7 +39,7 @@ router.post('/', async (req: AuthRequest, res: Response) => {
               isHost: true,
               status: 'ACCEPTED',
             },
-            ...(data.participantIds || []).map((userId) => ({
+            ...[...new Set(data.participantIds || [])].filter((userId) => userId !== req.user!.id).map((userId) => ({
               userId,
               isHost: false,
               status: 'INVITED',
@@ -76,16 +76,16 @@ router.post('/', async (req: AuthRequest, res: Response) => {
     res.status(201).json(meeting);
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: 'Validation error', details: error.errors });
+      res.status(400).json({ error: 'Validation error', details: error.errors }); return;
     }
     res.status(500).json({ error: 'Failed to create meeting' });
   }
 });
 
-router.get('/', async (req: AuthRequest, res: Response) => {
+router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!req.user) {
-      return res.status(401).json({ error: 'Unauthorized' });
+      res.status(401).json({ error: 'Unauthorized' }); return;
     }
 
     const meetings = await prisma.meeting.findMany({
@@ -130,10 +130,10 @@ router.get('/', async (req: AuthRequest, res: Response) => {
   }
 });
 
-router.get('/:id', async (req: AuthRequest, res: Response) => {
+router.get('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!req.user) {
-      return res.status(401).json({ error: 'Unauthorized' });
+      res.status(401).json({ error: 'Unauthorized' }); return;
     }
 
     const meeting = await prisma.meeting.findFirst({
@@ -171,7 +171,7 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
     });
 
     if (!meeting) {
-      return res.status(404).json({ error: 'Meeting not found' });
+      res.status(404).json({ error: 'Meeting not found' }); return;
     }
 
     res.json(meeting);
@@ -180,10 +180,10 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
   }
 });
 
-router.get('/room/:roomId', async (req: AuthRequest, res: Response) => {
+router.get('/room/:roomId', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!req.user) {
-      return res.status(401).json({ error: 'Unauthorized' });
+      res.status(401).json({ error: 'Unauthorized' }); return;
     }
 
     const meeting = await prisma.meeting.findUnique({
@@ -217,15 +217,15 @@ router.get('/room/:roomId', async (req: AuthRequest, res: Response) => {
     });
 
     if (!meeting) {
-      return res.status(404).json({ error: 'Meeting not found' });
+      res.status(404).json({ error: 'Meeting not found' }); return;
     }
 
     const isParticipant = meeting.participants.some(
-      (p) => p.userId === req.user!.id
+      (p: { userId: string }) => p.userId === req.user!.id
     );
 
     if (!isParticipant && meeting.hostId !== req.user!.id) {
-      return res.status(403).json({ error: 'Access denied' });
+      res.status(403).json({ error: 'Access denied' }); return;
     }
 
     res.json(meeting);

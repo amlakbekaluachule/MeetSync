@@ -110,10 +110,5 @@ export const typeDefs = gql`
     disconnectCalendar(id: ID!): Boolean!
   }
 
-  type Subscription {
-    meetingUpdated(meetingId: ID!): Meeting!
-    participantJoined(meetingId: ID!): Participant!
-    participantLeft(meetingId: ID!): Participant!
-  }
 `;
 

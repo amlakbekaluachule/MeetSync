@@ -17,7 +17,7 @@ const loginSchema = z.object({
   password: z.string(),
 });
 
-router.post('/register', async (req: Request, res: Response) => {
+router.post('/register', async (req: Request, res: Response): Promise<void> => {
   try {
     const data = registerSchema.parse(req.body);
 
@@ -26,7 +26,7 @@ router.post('/register', async (req: Request, res: Response) => {
     });
 
     if (existingUser) {
-      return res.status(400).json({ error: 'User already exists' });
+      res.status(400).json({ error: 'User already exists' }); return;
     }
 
     const passwordHash = await hashPassword(data.password);
@@ -55,13 +55,13 @@ router.post('/register', async (req: Request, res: Response) => {
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: 'Validation error', details: error.errors });
+      res.status(400).json({ error: 'Validation error', details: error.errors }); return;
     }
     res.status(500).json({ error: 'Failed to register user' });
   }
 });
 
-router.post('/login', async (req: Request, res: Response) => {
+router.post('/login', async (req: Request, res: Response): Promise<void> => {
   try {
     const data = loginSchema.parse(req.body);
 
@@ -70,13 +70,13 @@ router.post('/login', async (req: Request, res: Response) => {
     });
 
     if (!user) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+      res.status(401).json({ error: 'Invalid credentials' }); return;
     }
 
     const isValid = await comparePassword(data.password, user.passwordHash);
 
     if (!isValid) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+      res.status(401).json({ error: 'Invalid credentials' }); return;
     }
 
     const token = generateToken(user);
@@ -93,7 +93,7 @@ router.post('/login', async (req: Request, res: Response) => {
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: 'Validation error', details: error.errors });
+      res.status(400).json({ error: 'Validation error', details: error.errors }); return;
     }
     res.status(500).json({ error: 'Failed to login' });
   }

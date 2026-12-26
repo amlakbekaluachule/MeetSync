@@ -4,10 +4,10 @@ import { prisma } from '../database';
 
 const router = Router();
 
-router.get('/me', async (req: AuthRequest, res: Response) => {
+router.get('/me', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!req.user) {
-      return res.status(401).json({ error: 'Unauthorized' });
+      res.status(401).json({ error: 'Unauthorized' }); return;
     }
 
     const user = await prisma.user.findUnique({
@@ -24,7 +24,7 @@ router.get('/me', async (req: AuthRequest, res: Response) => {
     });
 
     if (!user) {
-      return res.status(404).json({ error: 'User not found' });
+      res.status(404).json({ error: 'User not found' }); return;
     }
 
     res.json(user);
@@ -33,15 +33,15 @@ router.get('/me', async (req: AuthRequest, res: Response) => {
   }
 });
 
-router.get('/search', async (req: AuthRequest, res: Response) => {
+router.get('/search', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!req.user) {
-      return res.status(401).json({ error: 'Unauthorized' });
+      res.status(401).json({ error: 'Unauthorized' }); return;
     }
 
     const query = req.query.q as string;
     if (!query || query.length < 2) {
-      return res.status(400).json({ error: 'Query must be at least 2 characters' });
+      res.status(400).json({ error: 'Query must be at least 2 characters' }); return;
     }
 
     const users = await prisma.user.findMany({

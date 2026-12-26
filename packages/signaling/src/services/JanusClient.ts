@@ -33,7 +33,7 @@ export class JanusClient {
       throw new Error(`Janus request failed: ${response.statusText}`);
     }
 
-    return response.json();
+    return response.json() as Promise<JanusResponse>;
   }
 
   async createSession(): Promise<number> {
@@ -48,7 +48,7 @@ export class JanusClient {
 
     this.sessionId = response.data.id;
     logger.debug(`Created Janus session: ${this.sessionId}`);
-    return this.sessionId;
+    return this.sessionId!;
   }
 
   async attachPlugin(sessionId: number, plugin: string): Promise<number> {

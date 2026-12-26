@@ -70,13 +70,26 @@ export class CalendarService {
         allBusySlots.push(...busySlots);
       }
 
-      return {
-        busy: allBusySlots,
-        free: [], // Would calculate free slots from busy slots
-      };
+      const sortedBusy = allBusySlots.sort((a, b) => a.start.localeCompare(b.start));
+      const free: Array<{ start: string; end: string }> = [];
+      let cursor = new Date(startDate).getTime();
+      const rangeEnd = new Date(endDate).getTime();
+      for (const slot of sortedBusy) {
+        const busyStart = new Date(slot.start).getTime();
+        if (busyStart > cursor) {
+          free.push({ start: new Date(cursor).toISOString(), end: new Date(Math.min(busyStart, rangeEnd)).toISOString() });
+        }
+        cursor = Math.max(cursor, new Date(slot.end).getTime());
+      }
+      if (cursor < rangeEnd) {
+        free.push({ start: new Date(cursor).toISOString(), end: new Date(rangeEnd).toISOString() });
+      }
+      return { busy: sortedBusy, free };
     } catch (error) {
-      logger.error('Error getting availability:', error);
-      throw error;
+      // No DB / no calendar connection: treat the user as free rather than
+      // failing the whole scheduling request.
+      logger.warn('Availability lookup failed, assuming free:', error instanceof Error ? error.message : error);
+      return { busy: [], free: [{ start: startDate, end: endDate }] };
     }
   }
 
@@ -121,7 +134,7 @@ export class CalendarService {
     }
   }
 
-  private async syncOutlookCalendar(connection: any): Promise<CalendarEvent[]> {
+  private async syncOutlookCalendar(_connection: any): Promise<CalendarEvent[]> {
     throw new Error('Outlook calendar sync not yet implemented');
   }
 

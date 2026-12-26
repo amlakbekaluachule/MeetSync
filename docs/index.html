@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MeetSync Live Demo — Meeting Command Center</title>
+<meta name="description" content="Interactive MeetSync demo: multi-timezone smart scheduling, availability heatmap, drag-to-create calendar, and a simulated video room. Simulated participants, real scheduling logic." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%230369a1'/%3E%3Ctext x='50' y='68' font-size='52' text-anchor='middle'%3E🗓️%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><span></span><span></span><span></span></div>
+
+<header class="topbar">
+  <a class="brand" href="#top" aria-label="MeetSync home">
+    <span class="brand-mark">🗓️</span>
+    <span>Meet<strong>Sync</strong></span>
+    <span class="badge badge-live">● LIVE DEMO</span>
+  </a>
+  <nav class="topnav" aria-label="Demo sections">
+    <a href="#scheduler">Smart scheduler</a>
+    <a href="#calendar">Calendar</a>
+    <a href="#room">Video room</a>
+    <a href="#analytics">Analytics</a>
+  </nav>
+  <div class="top-actions">
+    <span id="clock" class="clock" title="Your local time"></span>
+    <button id="configBtn" class="btn btn-ghost" type="button">⚙ Backend</button>
+    <a class="btn btn-primary" href="https://github.com/amlakbekaluachule/MeetSync" target="_blank" rel="noopener">GitHub ↗</a>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div>
+      <p class="eyebrow">MEETING COMMAND CENTER · SIMULATED TEAM, REAL SCHEDULING LOGIC</p>
+      <h1>Find the hour where<br /><span class="grad">six timezones agree.</span></h1>
+      <p class="lede">
+        MeetSync scores every half-hour across your team's local working hours, busy blocks,
+        and fairness — the same deterministic engine that powers the AI service fallback —
+        then drops you into the room. Participants here are simulated; the math is not.
+      </p>
+      <div class="hero-cta">
+        <a class="btn btn-primary btn-lg" href="#scheduler">✨ Find our best time</a>
+        <button id="quickJoinBtn" class="btn btn-glass btn-lg" type="button">🎥 Join demo room</button>
+      </div>
+      <ul class="hero-stats" aria-label="Demo highlights">
+        <li><strong id="statTz">6</strong><span>timezones</span></li>
+        <li><strong>336</strong><span>slots scored</span></li>
+        <li><strong id="statBest">—</strong><span>best slot score</span></li>
+        <li><strong id="statFair">—</strong><span>fairness index</span></li>
+      </ul>
+    </div>
+    <div class="orbit-card" aria-hidden="true">
+      <div class="orbit-ring ring-a"></div><div class="orbit-ring ring-b"></div><div class="orbit-ring ring-c"></div>
+      <div class="orbit-core">🗓️</div>
+      <div class="orbit-node n1">NYC</div><div class="orbit-node n2">SFO</div><div class="orbit-node n3">LDN</div>
+      <div class="orbit-node n4">BER</div><div class="orbit-node n5">BLR</div><div class="orbit-node n6">SYD</div>
+      <p class="orbit-caption" id="orbitCaption">Scanning the planet for a humane meeting time…</p>
+    </div>
+  </section>
+
+  <section id="scheduler" class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>✨ Smart scheduler</h2>
+        <p>Toggle teammates, pick a duration, and watch the heatmap + ranked suggestions recompute instantly.</p>
+      </div>
+      <div class="controls">
+        <label>Duration
+          <select id="durationSel">
+            <option value="15">15 min</option>
+            <option value="30" selected>30 min</option>
+            <option value="45">45 min</option>
+            <option value="60">60 min</option>
+            <option value="90">90 min</option>
+          </select>
+        </label>
+        <label>Preference
+          <select id="prefSel">
+            <option value="balanced" selected>Balanced fairness</option>
+            <option value="morning">Prefer mornings</option>
+            <option value="afternoon">Prefer afternoons</option>
+            <option value="host">Host-friendly (NYC)</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="bufferChk" /> 15-min buffers</label>
+      </div>
+    </div>
+
+    <div id="teamGrid" class="team-grid" role="group" aria-label="Team members"></div>
+
+    <div class="scheduler-grid">
+      <div class="heatmap-wrap">
+        <div class="subhead">
+          <h3>Availability heatmap <span class="muted">(UTC hours · next 7 days)</span></h3>
+          <div class="legend"><span class="sw bad"></span>painful <span class="sw mid"></span>okay <span class="sw good"></span>great <span class="sw best"></span>best</div>
+        </div>
+        <div id="heatmap" class="heatmap" role="grid" aria-label="Availability heatmap"></div>
+        <p id="slotDetail" class="slot-detail">Hover or tap a cell to inspect a slot. Click a suggestion to book it.</p>
+      </div>
+      <div class="suggestions-wrap">
+        <h3>Ranked suggestions</h3>
+        <ol id="suggestions" class="suggestions"></ol>
+      </div>
+    </div>
+  </section>
+
+  <section id="calendar" class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>📅 Week calendar</h2>
+        <p>Drag on the grid to create a meeting. Click a meeting to join its room. Times shown in UTC with your local offset in the header.</p>
+      </div>
+      <div class="controls">
+        <button id="prevWeekBtn" class="btn btn-ghost" type="button">← Week</button>
+        <button id="todayBtn" class="btn btn-ghost" type="button">Today</button>
+        <button id="nextWeekBtn" class="btn btn-ghost" type="button">Week →</button>
+      </div>
+    </div>
+    <form id="meetingForm" class="meeting-form" hidden>
+      <strong id="meetingFormWhen"></strong>
+      <input id="meetingTitle" type="text" placeholder="Meeting title" maxlength="80" required />
+      <button class="btn btn-primary" type="submit">Create + room code</button>
+      <button class="btn btn-ghost" type="button" id="meetingCancel">Cancel</button>
+    </form>
+    <div id="calendarGrid" class="calendar" aria-label="Week calendar"></div>
+    <div class="join-row">
+      <label>Have a room code?
+        <input id="roomCodeInput" type="text" placeholder="e.g. sync-7f3k2" autocomplete="off" />
+      </label>
+      <button id="joinCodeBtn" class="btn btn-primary" type="button">Join room</button>
+      <button id="newRoomBtn" class="btn btn-glass" type="button">＋ Instant room</button>
+      <span id="joinMsg" class="muted" role="status"></span>
+    </div>
+  </section>
+
+  <section id="room" class="panel room-panel">
+    <div class="panel-head">
+      <div>
+        <h2>🎥 Video room <span class="badge badge-sim">SIMULATED PARTICIPANTS</span></h2>
+        <p id="roomMeta">Not in a room yet — join the demo room or book a suggestion above.</p>
+      </div>
+      <div class="controls">
+        <span id="recTimer" class="rec" hidden>● REC <span id="recTime">00:00</span></span>
+        <span id="netMeter" class="net" title="Simulated network quality">▂▄▆█ <span id="netLabel">excellent</span></span>
+      </div>
+    </div>
+
+    <div class="room-grid">
+      <div>
+        <div id="stage" class="stage" aria-label="Video stage"></div>
+        <p id="captions" class="captions" aria-live="polite"></p>
+        <div class="room-controls" role="toolbar" aria-label="Room controls">
+          <button id="micBtn" class="ctl" type="button" aria-pressed="false">🎙️<span>Mute</span></button>
+          <button id="camBtn" class="ctl" type="button" aria-pressed="false">📷<span>Camera</span></button>
+          <button id="shareBtn" class="ctl" type="button" aria-pressed="false">🖥️<span>Share</span></button>
+          <button id="handBtn" class="ctl" type="button" aria-pressed="false">✋<span>Raise hand</span></button>
+          <button id="reactBtn" class="ctl" type="button">🎉<span>React</span></button>
+          <button id="recBtn" class="ctl" type="button" aria-pressed="false">⏺️<span>Record</span></button>
+          <button id="leaveBtn" class="ctl ctl-danger" type="button">📞<span>Leave</span></button>
+        </div>
+      </div>
+      <aside class="chat" aria-label="Room chat">
+        <h3>Chat</h3>
+        <div id="chatLog" class="chat-log"></div>
+        <form id="chatForm" class="chat-form">
+          <input id="chatInput" type="text" placeholder="Message the room…" maxlength="240" autocomplete="off" />
+          <button class="btn btn-primary" type="submit">Send</button>
+        </form>
+        <h3 class="participants-head">Participants</h3>
+        <ul id="participantList" class="participants"></ul>
+      </aside>
+    </div>
+  </section>
+
+  <section id="analytics" class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>📊 Meeting analytics</h2>
+        <p>Who carries the timezone pain, and how much focus time survives the week.</p>
+      </div>
+    </div>
+    <div class="analytics-grid">
+      <div class="card">
+        <h3>Timezone pain index</h3>
+        <div id="painChart"></div>
+        <p class="muted">Lower is kinder. Computed from the current best slot's local times.</p>
+      </div>
+      <div class="card">
+        <h3>Meetings this week</h3>
+        <div id="weekChart" class="week-chart"></div>
+        <p class="muted" id="weekSummary"></p>
+      </div>
+      <div class="card">
+        <h3>How the real backend scales</h3>
+        <ul class="scale-list">
+          <li><strong>Stateless JWT</strong> API + AI services — add replicas behind a load balancer.</li>
+          <li><strong>Socket.io Redis adapter</strong> — signaling rooms fan out across instances.</li>
+          <li><strong>P2P → Janus SFU</strong> — mesh for small rooms, SFU forwarding as rooms grow.</li>
+          <li><strong>Postgres pooling</strong> + Redis cache, rate limits, health checks, graceful shutdown.</li>
+        </ul>
+        <p><a href="https://github.com/amlakbekaluachule/MeetSync/blob/main/docs/SCALING.md" target="_blank" rel="noopener">Read the scaling guide ↗</a></p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <p>MeetSync live demo · Simulated participants &amp; data · Scheduling logic mirrors the real AI service ·
+      <a href="https://github.com/amlakbekaluachule/MeetSync" target="_blank" rel="noopener">Source on GitHub</a></p>
+  </footer>
+</main>
+
+<dialog id="configDialog" class="dialog">
+  <form method="dialog" id="configForm">
+    <h3>⚙ Backend connection</h3>
+    <p class="muted">Point the demo at a deployed MeetSync backend/signaling server.
+      Leave blank to run fully locally with simulated participants.
+      Health checks are attempted with a short timeout and fall back gracefully.</p>
+    <label>API base URL <input id="cfgApi" type="url" placeholder="https://meetsync-backend.onrender.com" /></label>
+    <label>Signaling URL <input id="cfgSignal" type="url" placeholder="https://meetsync-signaling.onrender.com" /></label>
+    <p id="cfgStatus" class="muted" role="status"></p>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" value="cancel" formnovalidate>Close</button>
+      <button class="btn btn-primary" id="cfgSave" value="save">Save + test</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,24 +1,22 @@
-FROM node:18-alpine AS base
-
+# Build context is the monorepo root (see docker-compose.yml).
+FROM node:20-alpine AS deps
 WORKDIR /app
+COPY package.json package-lock.json ./
+COPY packages/backend/package.json packages/backend/
+COPY packages/signaling/package.json packages/signaling/
+COPY packages/ai-service/package.json packages/ai-service/
+COPY packages/frontend/package.json packages/frontend/
+RUN npm ci --no-audit --no-fund
 
-FROM base AS deps
-COPY package*.json ./
-RUN npm ci
+FROM deps AS builder
+COPY packages/ai-service packages/ai-service
+RUN npm run build --workspace=@meetsync/ai-service
 
-FROM base AS builder
-COPY --from=deps /app/node_modules ./node_modules
-COPY . .
-RUN npm run build
-
-FROM base AS runner
+FROM node:20-alpine AS runner
+WORKDIR /app
 ENV NODE_ENV=production
-
-COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./package.json
-
+COPY --from=builder /app/packages/ai-service/dist ./dist
+COPY --from=builder /app/packages/ai-service/package.json ./package.json
 EXPOSE 5000
-
-CMD ["npm", "start"]
-
+CMD ["node", "dist/index.js"]
