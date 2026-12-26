@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/contexts/AuthContext'
 import axios from 'axios'
@@ -18,10 +18,20 @@ export default function NewMeetingPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
+  useEffect(() => {
+    if (!user) router.push('/login')
+  }, [user, router])
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
     setError('')
+
+    if (new Date(endTime) <= new Date(startTime)) {
+      setError('End time must be after start time')
+      setLoading(false)
+      return
+    }
 
     try {
       const token = localStorage.getItem('token')

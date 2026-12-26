@@ -11,7 +11,15 @@ Meet, schedule, and sync — without the back-and-forth.
 <a href="https://github.com/amlakbekaluachule/MeetSync/network/members"><img src="https://img.shields.io/github/forks/amlakbekaluachule/MeetSync?style=for-the-badge&color=0369a1&logo=github&logoColor=white&label=Forks" alt="GitHub forks" /></a>
 <a href="https://github.com/amlakbekaluachule/MeetSync/issues"><img src="https://img.shields.io/github/issues/amlakbekaluachule/MeetSync?style=for-the-badge&color=082f49&logo=github&logoColor=white&label=Issues" alt="GitHub issues" /></a>
 
-<br/><br/>
+<br/>
+
+<a href="https://amlakbekaluachule.github.io/MeetSync/"><img src="https://img.shields.io/badge/%F0%9F%9A%80_Live_Demo-Try_it_now-34d399?style=for-the-badge" alt="Live Demo" /></a>
+
+**[▶ Open the live demo](https://amlakbekaluachule.github.io/MeetSync/)** — meeting command center with a
+multi-timezone availability heatmap, smart scheduling with fairness scoring, drag-to-create
+calendar, and a simulated video room. Simulated participants, real scheduling logic, zero install.
+
+<br/>
 
 <img src="https://img.shields.io/badge/Next.js_14-000000?style=flat-square&logo=next.js&logoColor=white" alt="Next.js 14" />
 <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -30,14 +38,14 @@ Meet, schedule, and sync — without the back-and-forth.
 
 | | Feature | What it does |
 |---|---|---|
-| 🎥 | **Video conferencing** | High-quality video/audio over WebRTC with a Janus SFU media server |
+| 🎥 | **Video conferencing** | High-quality video/audio over peer-to-peer WebRTC, with optional Janus SFU |
 | 🖥️ | **Screen sharing** | Present anything, to everyone, in real time |
 | 💬 | **Real-time chat** | In-meeting messaging over Socket.io |
-| ⏺️ | **Meeting recording** | Capture sessions for later review |
+| ⏺️ | **Recording-ready schema** | Recording/chat models in Prisma, ready for capture pipelines |
 | 🤖 | **AI scheduling** | Calendar intelligence that finds the right time automatically |
-| 📅 | **Calendar integration** | Google Calendar and Outlook, in sync |
+| 📅 | **Calendar integration** | Google Calendar sync (Outlook connection model included) |
 | 🔐 | **Enterprise auth** | Secure authentication with user and room management |
-| 📊 | **Analytics** | Usage insights across meetings and teams |
+| 📊 | **GraphQL + REST APIs** | Apollo GraphQL alongside REST for meetings, users, and calendar |
 
 ---
 
@@ -49,7 +57,7 @@ flowchart LR
     B --> C[Backend API<br/>Node.js · Express · GraphQL + REST]
     B --> D[Signaling Server<br/>Socket.io]
     D --> E[Janus WebRTC SFU<br/>media routing]
-    C --> F[🤖 AI Service<br/>Python scheduling intelligence]
+    C --> F[🤖 AI Service<br/>TypeScript scheduling intelligence]
     C --> G[(PostgreSQL)]
     C --> H[(Redis cache)]
 ```
@@ -59,7 +67,7 @@ MeetSync is a microservices monorepo (npm workspaces):
 - **Frontend** — Next.js 14 with TypeScript, React, and Tailwind CSS
 - **Backend API** — Node.js/Express with TypeScript, GraphQL, and REST
 - **Signaling Server** — Node.js with Socket.io for WebRTC signaling
-- **AI Service** — Python-based AI scheduling and calendar intelligence
+- **AI Service** — TypeScript/Express AI scheduling and calendar intelligence (OpenAI optional; deterministic scheduling fallback built in)
 - **Database** — PostgreSQL for persistent data, Redis for caching
 - **Media Server** — Janus WebRTC server for SFU functionality
 
@@ -69,19 +77,42 @@ MeetSync is a microservices monorepo (npm workspaces):
 
 Requires Node.js ≥ 18 and npm ≥ 9.
 
+**Option A — Docker (whole stack):**
+
 ```bash
 git clone https://github.com/amlakbekaluachule/MeetSync.git
 cd MeetSync
-
-npm install
-npm run dev        # backend + frontend together
+cp .env.example .env   # optional; dev defaults work out of the box
+docker compose up --build
 ```
 
-Or bring the whole stack up with Docker:
+Frontend http://localhost:3000 · Backend http://localhost:4000/health ·
+Signaling http://localhost:3001/health · AI service http://localhost:5000/health.
+Add `--profile janus` to also run the optional Janus SFU.
+
+**Option B — Local dev:**
 
 ```bash
-docker-compose up --build
+git clone https://github.com/amlakbekaluachule/MeetSync.git
+cd MeetSync
+npm install
+cp .env.example .env
+docker compose up -d postgres redis   # or point DATABASE_URL/REDIS_URL at your own
+npm run db:migrate
+npm run db:seed                        # optional demo user (see .env.example)
+npm run dev                            # backend + signaling + AI + frontend
 ```
+
+`OPENAI_API_KEY` and Google Calendar credentials are optional — without
+them the AI service uses deterministic scheduling and skips calendar sync.
+See [`.env.example`](.env.example) for every variable.
+
+**Verify:** `npm run typecheck && npm test && npm run build && npm run smoke`
+
+**Deploy / scale:** one-click topology in [`render.yaml`](render.yaml) (backend + signaling +
+AI + frontend + Postgres + Redis); architecture and scaling playbook in
+[`docs/SCALING.md`](docs/SCALING.md). The static live demo lives in [`docs/`](docs/)
+(GitHub Pages, `main` branch `/docs` folder).
 
 ---
 

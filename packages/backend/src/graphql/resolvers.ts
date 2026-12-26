@@ -1,6 +1,7 @@
 import { verifyToken } from '../utils/auth';
 import { prisma } from '../database';
 import { nanoid } from 'nanoid';
+import { GraphQLScalarType, Kind } from 'graphql';
 
 interface Context {
   token?: string;
@@ -17,7 +18,16 @@ const getUserId = (context: Context): string | null => {
   }
 };
 
+const DateTimeScalar = new GraphQLScalarType({
+  name: 'DateTime',
+  description: 'ISO-8601 date-time string',
+  serialize: (value) => (value instanceof Date ? value.toISOString() : new Date(value as string).toISOString()),
+  parseValue: (value) => new Date(value as string),
+  parseLiteral: (ast) => (ast.kind === Kind.STRING ? new Date(ast.value) : null),
+});
+
 export const resolvers = {
+  DateTime: DateTimeScalar,
   Query: {
     me: async (_: any, __: any, context: Context) => {
       const userId = getUserId(context);
@@ -156,7 +166,7 @@ export const resolvers = {
 
       if (!meeting) throw new Error('Meeting not found');
 
-      const isParticipant = meeting.participants.some((p) => p.userId === userId);
+      const isParticipant = meeting.participants.some((p: { userId: string }) => p.userId === userId);
       if (!isParticipant && meeting.hostId !== userId) {
         throw new Error('Access denied');
       }
@@ -250,7 +260,7 @@ export const resolvers = {
                 isHost: true,
                 status: 'ACCEPTED',
               },
-              ...(participantIds || []).map((id) => ({
+              ...[...new Set(participantIds || [])].filter((id) => id !== userId).map((id) => ({
                 userId: id,
                 isHost: false,
                 status: 'INVITED',
@@ -491,6 +501,19 @@ export const resolvers = {
 
       return true;
     },
+  },
+
+  Meeting: {
+    host: async (parent: any) =>
+      parent.host ?? prisma.user.findUnique({ where: { id: parent.hostId } }),
+    participants: async (parent: any) => parent.participants ?? [],
+  },
+
+  Participant: {
+    user: async (parent: any) =>
+      parent.user ?? prisma.user.findUnique({ where: { id: parent.userId } }),
+    meeting: async (parent: any) =>
+      parent.meeting ?? prisma.meeting.findUnique({ where: { id: parent.meetingId } }),
   },
 };
 

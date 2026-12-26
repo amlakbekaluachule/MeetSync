@@ -21,6 +21,8 @@ export function VideoRoom({ roomId, userId }: VideoRoomProps) {
   const localVideoRef = useRef<HTMLVideoElement>(null)
   const remoteVideosRef = useRef<Map<string, HTMLVideoElement>>(new Map())
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map())
+  const localStreamRef = useRef<MediaStream | null>(null)
+  const socketToUserRef = useRef<Map<string, string>>(new Map())
 
   const SIGNALING_URL = process.env.NEXT_PUBLIC_SIGNALING_URL || 'http://localhost:3001'
 
@@ -69,6 +71,7 @@ export function VideoRoom({ roomId, userId }: VideoRoomProps) {
     navigator.mediaDevices
       .getUserMedia({ video: true, audio: true })
       .then((stream) => {
+        localStreamRef.current = stream
         setLocalStream(stream)
         if (localVideoRef.current) {
           localVideoRef.current.srcObject = stream
@@ -79,8 +82,12 @@ export function VideoRoom({ roomId, userId }: VideoRoomProps) {
       })
 
     return () => {
+      newSocket.emit('leave-room', { roomId })
       newSocket.disconnect()
-      localStream?.getTracks().forEach((track) => track.stop())
+      localStreamRef.current?.getTracks().forEach((track) => track.stop())
+      localStreamRef.current = null
+      peerConnectionsRef.current.forEach((pc) => pc.close())
+      peerConnectionsRef.current.clear()
     }
   }, [roomId])
 
@@ -92,9 +99,10 @@ export function VideoRoom({ roomId, userId }: VideoRoomProps) {
       ],
     })
 
-    if (localStream) {
-      localStream.getTracks().forEach((track) => {
-        pc.addTrack(track, localStream)
+    const stream = localStreamRef.current
+    if (stream) {
+      stream.getTracks().forEach((track) => {
+        pc.addTrack(track, stream)
       })
     }
 
@@ -125,6 +133,7 @@ export function VideoRoom({ roomId, userId }: VideoRoomProps) {
     }
 
     peerConnectionsRef.current.set(targetUserId, pc)
+    socketToUserRef.current.set(targetSocketId, targetUserId)
 
     const offer = await pc.createOffer()
     await pc.setLocalDescription(offer)
@@ -143,9 +152,10 @@ export function VideoRoom({ roomId, userId }: VideoRoomProps) {
       ],
     })
 
-    if (localStream) {
-      localStream.getTracks().forEach((track) => {
-        pc.addTrack(track, localStream)
+    const stream = localStreamRef.current
+    if (stream) {
+      stream.getTracks().forEach((track) => {
+        pc.addTrack(track, stream)
       })
     }
 
@@ -186,12 +196,12 @@ export function VideoRoom({ roomId, userId }: VideoRoomProps) {
     })
 
     peerConnectionsRef.current.set(fromUserId, pc)
+    socketToUserRef.current.set(fromSocketId, fromUserId)
   }
 
   const handleAnswer = async (answer: RTCSessionDescriptionInit, fromSocketId: string) => {
-    const pc = Array.from(peerConnectionsRef.current.entries()).find(
-      ([_, conn]) => conn.connectionState !== 'closed'
-    )?.[1]
+    const peerId = socketToUserRef.current.get(fromSocketId)
+    const pc = peerId ? peerConnectionsRef.current.get(peerId) : undefined
 
     if (pc) {
       await pc.setRemoteDescription(new RTCSessionDescription(answer))
@@ -199,9 +209,8 @@ export function VideoRoom({ roomId, userId }: VideoRoomProps) {
   }
 
   const handleIceCandidate = async (candidate: RTCIceCandidateInit, fromSocketId: string) => {
-    const pc = Array.from(peerConnectionsRef.current.entries()).find(
-      ([_, conn]) => conn.connectionState !== 'closed'
-    )?.[1]
+    const peerId = socketToUserRef.current.get(fromSocketId)
+    const pc = peerId ? peerConnectionsRef.current.get(peerId) : undefined
 
     if (pc && candidate) {
       await pc.addIceCandidate(new RTCIceCandidate(candidate))
@@ -337,6 +346,7 @@ export function VideoRoom({ roomId, userId }: VideoRoomProps) {
               ref={(el) => {
                 if (el) {
                   remoteVideosRef.current.set(userId, el)
+                  if (el.srcObject !== stream) el.srcObject = stream
                 }
               }}
               autoPlay

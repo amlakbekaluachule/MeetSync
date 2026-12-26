@@ -1,6 +1,6 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import { config } from 'dotenv';
 import { createServer } from 'http';
 import { ApolloServer } from '@apollo/server';
 import { expressMiddleware } from '@apollo/server/express4';
@@ -8,14 +8,20 @@ import { ApolloServerPluginDrainHttpServer } from '@apollo/server/plugin/drainHt
 import { makeExecutableSchema } from '@graphql-tools/schema';
 import { typeDefs } from './graphql/typeDefs';
 import { resolvers } from './graphql/resolvers';
-import { authMiddleware } from './middleware/auth';
 import { errorHandler } from './middleware/errorHandler';
 import { restRoutes } from './routes';
 import { logger } from './utils/logger';
 import { connectDatabase } from './database';
-import { connectRedis } from './utils/redis';
+import { connectRedis, disconnectRedis, getRedis } from './utils/redis';
+import { disconnectDatabase } from './database';
+import {
+  apiRateLimit,
+  corsOrigin,
+  parseOrigins,
+  requestContext,
+  securityHeaders,
+} from './middleware/http';
 
-config();
 
 const PORT = process.env.PORT || 4000;
 
@@ -24,24 +30,37 @@ async function startServer() {
     await connectDatabase();
     logger.info('Database connected');
 
-    await connectRedis();
-    logger.info('Redis connected');
+    await connectRedis(); // optional cache; logs its own status
 
     const app = express();
     const httpServer = createServer(app);
 
+    // Behind Render/a load balancer, req.ip must come from X-Forwarded-For
+    // for rate limiting to see real clients. Opt-in via TRUST_PROXY=1.
+    if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
+    app.disable('x-powered-by');
+    app.use(securityHeaders);
+    app.use(requestContext);
     app.use(cors({
-      origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+      // FRONTEND_URL may be a comma-separated allow-list; CORS_ORIGINS adds
+      // extra origins such as the GitHub Pages live demo.
+      origin: corsOrigin(parseOrigins(process.env.FRONTEND_URL, process.env.CORS_ORIGINS)),
       credentials: true,
     }));
-    app.use(express.json());
-    app.use(express.urlencoded({ extended: true }));
+    app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || '256kb' }));
+    app.use(express.urlencoded({ extended: true, limit: '256kb' }));
 
-    app.get('/health', (req, res) => {
-      res.json({ status: 'ok', timestamp: new Date().toISOString() });
+    app.get('/health', (_req, res) => {
+      res.json({
+        status: 'ok',
+        service: 'meetsync-backend',
+        uptimeSeconds: Math.round(process.uptime()),
+        redis: getRedis() ? 'connected' : 'unavailable (cache optional)',
+        timestamp: new Date().toISOString(),
+      });
     });
 
-    app.use('/api', restRoutes);
+    app.use('/api', apiRateLimit(), restRoutes);
 
     const schema = makeExecutableSchema({
       typeDefs,
@@ -72,6 +91,23 @@ async function startServer() {
       logger.info(`🚀 Server ready at http://localhost:${PORT}`);
       logger.info(`📊 GraphQL endpoint: http://localhost:${PORT}/graphql`);
     });
+
+    // Graceful shutdown: stop accepting work, drain HTTP, then close
+    // Redis/DB so deploys and scale-in events don't drop requests.
+    let shuttingDown = false;
+    const shutdown = (signal: string) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      logger.info(`${signal} received, shutting down gracefully`);
+      httpServer.close(async () => {
+        await disconnectRedis().catch(() => undefined);
+        await disconnectDatabase().catch(() => undefined);
+        process.exit(0);
+      });
+      setTimeout(() => process.exit(1), 15_000).unref();
+    };
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('SIGINT', () => shutdown('SIGINT'));
   } catch (error) {
     logger.error('Failed to start server:', error);
     process.exit(1);

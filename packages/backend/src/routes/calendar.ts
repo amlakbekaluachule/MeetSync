@@ -13,10 +13,10 @@ const connectCalendarSchema = z.object({
   calendarId: z.string().optional(),
 });
 
-router.post('/connect', async (req: AuthRequest, res: Response) => {
+router.post('/connect', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!req.user) {
-      return res.status(401).json({ error: 'Unauthorized' });
+      res.status(401).json({ error: 'Unauthorized' }); return;
     }
 
     const data = connectCalendarSchema.parse(req.body);
@@ -48,16 +48,16 @@ router.post('/connect', async (req: AuthRequest, res: Response) => {
     res.json(connection);
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ error: 'Validation error', details: error.errors });
+      res.status(400).json({ error: 'Validation error', details: error.errors }); return;
     }
     res.status(500).json({ error: 'Failed to connect calendar' });
   }
 });
 
-router.get('/connections', async (req: AuthRequest, res: Response) => {
+router.get('/connections', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!req.user) {
-      return res.status(401).json({ error: 'Unauthorized' });
+      res.status(401).json({ error: 'Unauthorized' }); return;
     }
 
     const connections = await prisma.calendarConnection.findMany({
@@ -80,10 +80,10 @@ router.get('/connections', async (req: AuthRequest, res: Response) => {
   }
 });
 
-router.delete('/connections/:id', async (req: AuthRequest, res: Response) => {
+router.delete('/connections/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     if (!req.user) {
-      return res.status(401).json({ error: 'Unauthorized' });
+      res.status(401).json({ error: 'Unauthorized' }); return;
     }
 
     await prisma.calendarConnection.updateMany({

@@ -1,22 +1,26 @@
-version: '3.8'
+# MeetSync full stack. `docker compose up --build` runs everything with
+# peer-to-peer WebRTC signaling. Janus (SFU) is optional:
+#   docker compose --profile janus up --build
+# Secrets come from the environment / a local .env (see .env.example);
+# the defaults below are dev-only.
 
 services:
   postgres:
     image: postgres:15-alpine
     container_name: meetsync-postgres
     environment:
-      POSTGRES_USER: meetsync
-      POSTGRES_PASSWORD: meetsync_dev_password
-      POSTGRES_DB: meetsync
+      POSTGRES_USER: ${POSTGRES_USER:-meetsync}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-meetsync_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-meetsync}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U meetsync"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-meetsync}"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   redis:
     image: redis:7-alpine
@@ -27,26 +31,20 @@ services:
       - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   janus:
     image: canyan/janus-gateway:latest
     container_name: meetsync-janus
+    profiles: ["janus"]
     ports:
       - "8088:8088"
       - "8089:8089"
       - "8188:8188"
       - "8189:8189"
       - "20000-20050:20000-20050/udp"
-    volumes:
-      - ./packages/signaling/janus/config:/etc/janus
-    environment:
-      - JANUS_CONFIG_PATH=/etc/janus
-    depends_on:
-      - postgres
-      - redis
 
   backend:
     build:
@@ -54,22 +52,27 @@ services:
       dockerfile: packages/backend/Dockerfile
     container_name: meetsync-backend
     environment:
-      - NODE_ENV=development
-      - DATABASE_URL=postgresql://meetsync:meetsync_dev_password@postgres:5432/meetsync
-      - REDIS_URL=redis://redis:6379
-      - JWT_SECRET=${JWT_SECRET:-dev-secret-change-in-production}
-      - JANUS_URL=http://janus:8088/janus
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-meetsync}:${POSTGRES_PASSWORD:-meetsync_dev_password}@postgres:5432/${POSTGRES_DB:-meetsync}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-to-a-long-random-string}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      FRONTEND_URL: http://localhost:3000
     ports:
       - "4000:4000"
-    volumes:
-      - ./packages/backend:/app
-      - /app/node_modules
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: npm run dev
+    # Apply migrations, then start the compiled server.
+    command: sh -c "npx prisma migrate deploy && node dist/index.js"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   signaling:
     build:
@@ -77,18 +80,25 @@ services:
       dockerfile: packages/signaling/Dockerfile
     container_name: meetsync-signaling
     environment:
-      - NODE_ENV=development
-      - REDIS_URL=redis://redis:6379
-      - JANUS_URL=http://janus:8088/janus
-      - JWT_SECRET=${JWT_SECRET:-dev-secret-change-in-production}
+      NODE_ENV: production
+      PORT: 3001
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-to-a-long-random-string}
+      FRONTEND_URL: http://localhost:3000
+      # Only reachable when the janus profile is enabled; signaling falls
+      # back to peer-to-peer when Janus is unavailable.
+      JANUS_URL: http://janus:8088/janus
+      # Enables the Socket.io Redis adapter (horizontal signaling scale-out).
+      REDIS_URL: redis://redis:6379
     ports:
       - "3001:3001"
-    volumes:
-      - ./packages/signaling:/app
-      - /app/node_modules
     depends_on:
-      - redis
-      - janus
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   ai-service:
     build:
@@ -96,37 +106,40 @@ services:
       dockerfile: packages/ai-service/Dockerfile
     container_name: meetsync-ai
     environment:
-      - DATABASE_URL=postgresql://meetsync:meetsync_dev_password@postgres:5432/meetsync
-      - REDIS_URL=redis://redis:6379
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
-      - GOOGLE_CALENDAR_CLIENT_ID=${GOOGLE_CALENDAR_CLIENT_ID}
-      - GOOGLE_CALENDAR_CLIENT_SECRET=${GOOGLE_CALENDAR_CLIENT_SECRET}
+      NODE_ENV: production
+      PORT: 5000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-meetsync}:${POSTGRES_PASSWORD:-meetsync_dev_password}@postgres:5432/${POSTGRES_DB:-meetsync}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-to-a-long-random-string}
+      FRONTEND_URL: http://localhost:3000
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      GOOGLE_CALENDAR_CLIENT_ID: ${GOOGLE_CALENDAR_CLIENT_ID:-}
+      GOOGLE_CALENDAR_CLIENT_SECRET: ${GOOGLE_CALENDAR_CLIENT_SECRET:-}
     ports:
       - "5000:5000"
-    volumes:
-      - ./packages/ai-service:/app
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:5000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   frontend:
     build:
       context: .
       dockerfile: packages/frontend/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:4000
+        NEXT_PUBLIC_SIGNALING_URL: http://localhost:3001
+        NEXT_PUBLIC_AI_SERVICE_URL: http://localhost:5000
     container_name: meetsync-frontend
     environment:
-      - NODE_ENV=development
-      - NEXT_PUBLIC_API_URL=http://localhost:4000
-      - NEXT_PUBLIC_SIGNALING_URL=http://localhost:3001
-      - NEXT_PUBLIC_AI_SERVICE_URL=http://localhost:5000
+      NODE_ENV: production
+      PORT: 3000
     ports:
       - "3000:3000"
-    volumes:
-      - ./packages/frontend:/app
-      - /app/node_modules
-      - /app/.next
     depends_on:
       - backend
       - signaling
@@ -134,4 +147,3 @@ services:
 volumes:
   postgres_data:
   redis_data:
-
