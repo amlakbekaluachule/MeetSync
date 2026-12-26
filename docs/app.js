@@ -8,13 +8,15 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const HOUR = 3600_000, MIN = 60_000;
 
 const TEAM = [
-  { id:'you',  name:'You (Host)', role:'Product · New York',  tz:'America/New_York',    city:'NYC', face:'🧑🏽‍💻', c1:'#0369a1', c2:'#4f46e5', avatar:'#0284c7', work:[9,17] },
-  { id:'maya', name:'Maya Chen',  role:'Design · San Francisco', tz:'America/Los_Angeles', city:'SFO', face:'👩🏻‍🎨', c1:'#7c3aed', c2:'#db2777', avatar:'#7c3aed', work:[9,17] },
-  { id:'liam', name:'Liam Osei',  role:'Backend · London',    tz:'Europe/London',       city:'LDN', face:'👨🏿‍💻', c1:'#0f766e', c2:'#0369a1', avatar:'#0f766e', work:[9,17] },
-  { id:'sofia',name:'Sofia Rossi',role:'ML · Berlin',         tz:'Europe/Berlin',       city:'BER', face:'👩🏽‍🔬', c1:'#b45309', c2:'#be123c', avatar:'#b45309', work:[9,17] },
-  { id:'arjun',name:'Arjun Nair', role:'Platform · Bangalore',tz:'Asia/Kolkata',        city:'BLR', face:'👨🏽‍🚀', c1:'#15803d', c2:'#0e7490', avatar:'#15803d', work:[10,18] },
-  { id:'zoe',  name:'Zoe Walker', role:'Mobile · Sydney',     tz:'Australia/Sydney',    city:'SYD', face:'👩🏼‍💻', c1:'#be185d', c2:'#7c2d12', avatar:'#be185d', work:[9,17] },
+  { id:'you',  name:'You (Host)', role:'Product · New York',  tz:'America/New_York',    city:'NYC', initials:'YO', avatar:'#0071e3', work:[9,17] },
+  { id:'maya', name:'Maya Chen',  role:'Design · San Francisco', tz:'America/Los_Angeles', city:'SFO', initials:'MC', avatar:'#7d5ba6', work:[9,17] },
+  { id:'liam', name:'Liam Osei',  role:'Backend · London',    tz:'Europe/London',       city:'LDN', initials:'LO', avatar:'#2e7d6b', work:[9,17] },
+  { id:'sofia',name:'Sofia Rossi',role:'ML · Berlin',         tz:'Europe/Berlin',       city:'BER', initials:'SR', avatar:'#b25e09', work:[9,17] },
+  { id:'arjun',name:'Arjun Nair', role:'Platform · Bangalore',tz:'Asia/Kolkata',        city:'BLR', initials:'AN', avatar:'#3f7d3a', work:[10,18] },
+  { id:'zoe',  name:'Zoe Walker', role:'Mobile · Sydney',     tz:'Australia/Sydney',    city:'SYD', initials:'ZW', avatar:'#a63d63', work:[9,17] },
 ];
+const avatarHtml = (m, cls='avatar') =>
+  `<span class="${cls}" style="background:${m.avatar}" aria-hidden="true">${m.initials}</span>`;
 const state = {
   selected: new Set(TEAM.map(m => m.id)),
   duration: 30, pref: 'balanced', buffer: false,
@@ -107,8 +109,8 @@ function allSlots(){
   return { slots, anchor, today };
 }
 function heatColor(score){
-  if(score>=82) return '#34d399'; if(score>=68) return '#0e7490';
-  if(score>=50) return '#155e75'; if(score>=34) return '#713f5c'; return '#7f1d3a';
+  if(score>=82) return '#0071e3'; if(score>=68) return '#93c5fd';
+  if(score>=50) return '#dbeafe'; if(score>=34) return '#fdeeda'; return '#fdecec';
 }
 function slotExplanation(slot){
   const members = selectedMembers();
@@ -138,10 +140,9 @@ function renderTeam(){
     const busyToday = busyBlocks(m.id, new Date(Date.UTC(new Date().getUTCFullYear(),new Date().getUTCMonth(),new Date().getUTCDate())));
     return `<button type="button" class="member ${on?'':'off'}" data-member="${m.id}" aria-pressed="${on}"
       title="${on?'Remove from':'Add to'} scheduling">
-      <span class="avatar" style="background:linear-gradient(140deg,${m.c1},${m.c2})">${m.face}</span>
-      <strong>${m.name}</strong><span class="role">${m.role}</span>
-      <span class="local" data-local="${m.id}">--:--</span> <span class="tz">${m.city} · ${m.tz.replace('_',' ')}</span>
-      <span class="busy">Busy today: ${busyToday.map(b=>utcTime(new Date(b.start))+' UTC').join(' · ') || '—'}</span>
+      ${avatarHtml(m)}
+      <span class="who"><strong>${m.name}</strong><span class="role">${m.role}</span></span>
+      <span class="local"><span data-local="${m.id}">--:--</span><small>${m.city}</small></span>
     </button>`;
   }).join('');
   $$('#teamGrid .member').forEach(el => el.addEventListener('click', () => {
@@ -171,7 +172,7 @@ function renderHeatmap(slots, anchor){
       const past = start.getTime() <= Date.now();
       const weekend = [0,6].includes(date.getUTCDay());
       if(!slot || weekend){
-        html += `<button type="button" class="hm-cell past" style="background:#123043" disabled aria-label="${dayLabel(date)} ${utcTime(start)} UTC unavailable"></button>`;
+        html += `<button type="button" class="hm-cell past"  disabled aria-label="${dayLabel(date)} ${utcTime(start)} UTC unavailable"></button>`;
       } else {
         const sel = state.selectedSlot && state.selectedSlot.start.getTime()===start.getTime();
         html += `<button type="button" class="hm-cell ${sel?'selected':''}" data-slot="${start.getTime()}"
@@ -192,8 +193,7 @@ function renderHeatmap(slots, anchor){
   if(best){
     $('#statBest').textContent = best.score;
     $('#statFair').textContent = best.fairness;
-    $('#orbitCaption').textContent =
-      `Best slot: ${dayLabel(best.start)} ${utcTime(best.start)} UTC · score ${best.score} · fairness ${best.fairness}/100`;
+    renderHero(best);
   }
 }
 function inspectSlot(slot, pin=false){
@@ -202,8 +202,8 @@ function inspectSlot(slot, pin=false){
   $('#slotDetail').innerHTML =
     `<strong>${dayLabel(slot.start)} ${dateLabel(slot.start)} · ${utcTime(slot.start)}–${utcTime(slot.end)} UTC</strong>
      · score <strong>${slot.score}</strong> · ${text}<br/>` +
-    locals.map(l=>`${l.label}${l.pain>=1.6?' ⚠':''}`).join(' &nbsp;·&nbsp; ') +
-    (pin ? ' &nbsp;<button class="btn btn-primary" id="bookInspected" type="button">Book this slot</button>' : '');
+    locals.map(l=>`${l.label}${l.pain>=1.6?' (outside hours)':''}`).join(' &nbsp;·&nbsp; ') +
+    (pin ? ' &nbsp;<button class="btn btn-primary btn-sm" id="bookInspected" type="button">Book this slot</button>' : '');
   const btn = $('#bookInspected');
   if(btn) btn.addEventListener('click', () => bookSlot(slot));
 }
@@ -212,12 +212,12 @@ function renderSuggestions(slots){
   $('#suggestions').innerHTML = top.map((slot,i) => {
     const { locals, text } = slotExplanation(slot);
     return `<li class="suggestion ${i===0?'top':''}">
-      <div class="sug-top"><span class="sug-when">${i===0?'🏆 ':''}${dayLabel(slot.start)} ${dateLabel(slot.start)} · ${utcTime(slot.start)} UTC</span>
+      <div class="sug-top"><span class="sug-when">${i===0?'<span class="sug-badge">Best time</span>':''}${dayLabel(slot.start)} ${dateLabel(slot.start)} · ${utcTime(slot.start)} UTC</span>
       <span class="score-pill">${slot.score}/100</span></div>
-      <p class="sug-why">${text}. Your time: ${fmtLocal(slot.start, Intl.DateTimeFormat().resolvedOptions().timeZone)}.</p>
+      <p class="sug-why">${text}. Your time (${userTzLabel()}): ${fmtLocal(slot.start, userTimezone())}.</p>
       <div class="sug-locals">${locals.map(l =>
         `<span class="chip ${l.pain>=1.6?'pain':l.pain<0.4?'ok':''}">${l.label}</span>`).join('')}</div>
-      <button class="btn ${i===0?'btn-primary':'btn-glass'}" type="button" data-book="${slot.start.getTime()}">Book + create room</button>
+      <button class="btn ${i===0?'btn-primary':'btn-secondary'} btn-sm" type="button" data-book="${slot.start.getTime()}">Book + create room</button>
     </li>`;
   }).join('') || '<li class="suggestion">No slots — select at least one teammate.</li>';
   const byKey = new Map(slots.map(s=>[s.start.getTime(),s]));
@@ -238,7 +238,8 @@ function bookSlot(slot, title){
     roomId: roomCode(), participants: [...state.selected],
   };
   state.meetings.push(meeting); persist();
-  toast(`Booked ${dayLabel(slot.start)} ${utcTime(slot.start)} UTC · room ${meeting.roomId}`);
+  toast(`Booked ${dayLabel(slot.start)} ${utcTime(slot.start)} UTC · room ${meeting.roomId}` +
+    (prefs().reminders ? ' · reminder set' : ''));
   renderCalendar(); renderAnalytics();
   joinRoom(meeting.roomId, meeting.title);
   document.getElementById('room').scrollIntoView({behavior:'smooth'});
@@ -264,6 +265,8 @@ function seedMeetings(){
 }
 function renderCalendar(){
   const mon = startOfWeekUTC(state.weekOffset);
+  const fri = new Date(mon.getTime()+4*86400000);
+  const wl = $('#weekLabel'); if(wl) wl.textContent = `${dateLabel(mon)} – ${dateLabel(fri)} · UTC`;
   const days = Array.from({length:5},(_,i)=>new Date(mon.getTime()+i*86400000));
   const todayKey = new Date().toISOString().slice(0,10);
   let html = '<div class="cal-head"><div>UTC</div>' + days.map(d =>
@@ -351,18 +354,21 @@ $('#joinCodeBtn').addEventListener('click', () => {
   joinRoom(code, 'Meeting '+code);
 });
 $('#newRoomBtn').addEventListener('click', () => joinRoom(roomCode(), 'Instant meeting'));
-$('#quickJoinBtn').addEventListener('click', () => {
+const joinDemoRoom = () => {
   joinRoom('sync-demo', 'Demo room');
   document.getElementById('room').scrollIntoView({behavior:'smooth'});
-});
+};
+$('#quickJoinBtn').addEventListener('click', joinDemoRoom);
+$('#navJoinBtn').addEventListener('click', joinDemoRoom);
+$('#heroBookBtn').addEventListener('click', () => { if(state.bestSlot) bookSlot(state.bestSlot); });
 
 /* ---------- simulated video room ---------- */
 const CHAT_LINES = [
   ['maya','Pushed the new onboarding flow — can we review the empty states?'],
-  ['liam','Signaling held up at 200 concurrent rooms in the load test 🚀'],
+  ['liam','Signaling held up at 200 concurrent rooms in the load test'],
   ['sofia','The fairness score is such a nice touch for the Berlin–Sydney overlap.'],
   ['arjun','Redis adapter is live in staging, rooms survive instance restarts now.'],
-  ['zoe','Joining from Sydney — this slot is actually humane, thank you 🙏'],
+  ['zoe','Joining from Sydney — this slot is actually humane, thank you'],
   ['maya','Dropping the Figma link in the doc after this.'],
   ['liam','+1 to shipping the heatmap as the default view.'],
 ];
@@ -378,9 +384,10 @@ function joinRoom(code, title){
   state.room = { code, title, joinedAt: Date.now() };
   state.muted=state.camOff=state.sharing=state.hand=false;
   syncControlStates();
+  $('#roomTitle').textContent = title;
   $('#roomMeta').innerHTML =
-    `In room <strong>${code}</strong> · ${title} · simulated participants · ` +
-    `<button class="btn btn-ghost" id="copyCode" type="button" style="padding:4px 10px">Copy code</button>`;
+    `In room <strong>${code}</strong> · simulated participants · ` +
+    `<button class="btn btn-secondary btn-sm" id="copyCode" type="button">Copy room code</button>`;
   $('#copyCode').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(code); toast('Room code copied: '+code); }
     catch { toast('Room code: '+code); }
@@ -388,7 +395,7 @@ function joinRoom(code, title){
   renderStage(); renderParticipants();
   $('#chatLog').innerHTML='';
   addChat('system', `You joined ${code}. Participants are simulated for the demo.`);
-  setTimeout(()=>addChat('maya','Hey! 👋 Glad the scheduler found us a sane hour.'), 700);
+  setTimeout(()=>addChat('maya','Hey! Glad the scheduler found us a sane hour.'), 700);
   startRoomSimulation();
   toast('Joined room '+code);
 }
@@ -396,6 +403,7 @@ function leaveRoom(){
   if(!state.room){ toast('You are not in a room yet.'); return; }
   clearRoomTimers();
   state.room=null; state.recording=false; $('#recTimer').hidden=true;
+  $('#roomTitle').textContent='MeetSync room';
   $('#roomMeta').textContent='You left the room. Join again any time — the simulated team will be here.';
   $('#captions').textContent='';
   renderStage(); renderParticipants();
@@ -405,15 +413,15 @@ $('#leaveBtn').addEventListener('click', leaveRoom);
 function renderStage(){
   const stage=$('#stage');
   if(!state.room){
-    stage.innerHTML=`<div class="stage-empty"><div><div style="font-size:54px">🎥</div>
-      <strong>No active room</strong><br/>Book a suggestion, drag on the calendar, or join with a room code.</div></div>`;
+    stage.innerHTML=`<div class="stage-empty"><svg><use href="#i-video"/></svg>
+      <strong>No active room</strong>Book a time, drag on the calendar, or join with a room code.</div>`;
     return;
   }
   const people = TEAM.filter(m => m.id==='you' || state.selected.has(m.id));
   let html='';
   if(state.sharing){
     html += `<div class="tile share-tile"><div class="share-slide">
-      <h4>📊 Q3 launch plan</h4><ul>
+      <h4>Q3 launch plan</h4><ul>
       <li>Smart scheduler ships with fairness scoring</li>
       <li>Signaling scales via Redis adapter + SFU</li>
       <li>Live demo on GitHub Pages, backend on Render</li></ul>
@@ -423,24 +431,21 @@ function renderStage(){
   html += people.map(m => {
     const isYou = m.id==='you';
     const camOff = isYou && state.camOff;
-    return `<div class="tile ${camOff?'cam-off':''}" data-tile="${m.id}"
-      style="--c1:${m.c1};--c2:${m.c2}">
+    return `<div class="tile" data-tile="${m.id}">
       <span class="levels" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-      <span class="face">${camOff?'🙈':m.face}</span>
-      ${isYou && state.hand ? '<span class="hand">✋</span>' : ''}
-      <span class="tile-name">${m.name} · ${m.city}</span>
-      <span class="tile-icons">
-        ${isYou && state.muted ? '<span title="Muted">🔇</span>' : '<span title="Mic on">🎙️</span>'}
-        ${camOff ? '<span title="Camera off">📷🚫</span>' : ''}
-      </span></div>`;
+      ${avatarHtml(m)}
+      ${isYou && state.hand ? '<span class="hand-badge"><svg><use href="#i-hand"/></svg></span>' : ''}
+      <span class="tile-name">${isYou && state.muted ? '<svg><use href="#i-mic-off"/></svg>' : ''}${m.name} · ${m.city}${camOff ? ' · camera off' : ''}</span>
+    </div>`;
   }).join('');
   stage.innerHTML=html;
 }
 function renderParticipants(){
   const people = state.room ? TEAM.filter(m => m.id==='you' || state.selected.has(m.id)) : [];
   $('#participantList').innerHTML = people.length
-    ? people.map(m=>`<li><span>${m.face} ${m.name}</span><span class="muted">${m.city} · ${fmtLocal(new Date(),m.tz)}</span></li>`).join('')
-    : '<li class="muted">No one here yet</li>';
+    ? people.map(m=>`<li>${avatarHtml(m)}<span class="who"><strong>${m.name}</strong><span class="where">${m.role}</span></span><span class="local-time">${fmtLocal(new Date(),m.tz)}</span></li>`).join('')
+    : '<li class="hint">No one here yet</li>';
+  const pc=$('#peopleCount'); if(pc) pc.textContent = people.length ? `(${people.length})` : '';
 }
 function addChat(who, text){
   const log=$('#chatLog'); if(!log) return;
@@ -459,12 +464,14 @@ $('#chatForm').addEventListener('submit', e => {
   addChat('you', text); input.value='';
   const replier = TEAM[1+Math.floor(Math.random()*(TEAM.length-1))];
   setTimeout(()=>{ if(state.room) addChat(replier.id,
-    ['Totally agree 👍','Can you drop that in the doc?','That works for '+replier.city+'.','+1, shipping it.'][Math.floor(Math.random()*4)]);
+    ['Totally agree.','Can you drop that in the doc?','That works for '+replier.city+'.','+1, shipping it.'][Math.floor(Math.random()*4)]);
   }, 900+Math.random()*900);
 });
 function syncControlStates(){
   $('#micBtn').setAttribute('aria-pressed', String(state.muted));
-  $('#micBtn').firstChild.textContent = state.muted ? '🔇' : '🎙️';
+  $('#micBtn').setAttribute('aria-label', state.muted ? 'Unmute microphone' : 'Mute microphone');
+  $('#micLabel').textContent = state.muted ? 'Unmute' : 'Mute';
+  $('#camLabel').textContent = state.camOff ? 'Camera on' : 'Camera';
   $('#camBtn').setAttribute('aria-pressed', String(state.camOff));
   $('#shareBtn').setAttribute('aria-pressed', String(state.sharing));
   $('#handBtn').setAttribute('aria-pressed', String(state.hand));
@@ -474,13 +481,14 @@ function needRoom(){ if(!state.room){ toast('Join a room first.'); return true; 
 $('#micBtn').addEventListener('click', ()=>{ if(needRoom())return; state.muted=!state.muted; syncControlStates(); renderStage(); });
 $('#camBtn').addEventListener('click', ()=>{ if(needRoom())return; state.camOff=!state.camOff; syncControlStates(); renderStage(); });
 $('#shareBtn').addEventListener('click', ()=>{ if(needRoom())return; state.sharing=!state.sharing; syncControlStates(); renderStage();
-  if(state.sharing) addChat('liam','Seeing your screen clearly 👍'); });
+  if(state.sharing) addChat('liam','Seeing your screen clearly.'); });
 $('#handBtn').addEventListener('click', ()=>{ if(needRoom())return; state.hand=!state.hand; syncControlStates(); renderStage(); });
 $('#reactBtn').addEventListener('click', ()=>{
   if(needRoom())return;
   for(let i=0;i<14;i++){
     const s=document.createElement('span'); s.className='reaction';
-    s.textContent=['🎉','👏','❤️','🚀','⭐'][i%5];
+    s.innerHTML='<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.7-10-9C.4 8.9 2.3 5 5.7 5c2 0 3.4 1.1 4.3 2.4h4C15 6.1 16.4 5 18.4 5c3.4 0 5.3 3.9 3.6 7-2.4 4.3-10 9-10 9z" transform="scale(.92)"/></svg>';
+    s.style.color=['#ea4335','#f9ab00','#1e8e3e','#1a73e8'][i%4];
     s.style.left=(8+Math.random()*84)+'vw'; s.style.bottom='90px';
     s.style.animationDelay=(Math.random()*0.5)+'s';
     document.body.appendChild(s); setTimeout(()=>s.remove(),3000);
@@ -503,7 +511,7 @@ function startRoomSimulation(){
     const tile=candidates[speakerIdx++ % Math.max(1,candidates.length)];
     if(tile){ tile.classList.add('speaking');
       $$('.levels i',tile).forEach(bar=>bar.style.height=(4+Math.random()*15)+'px'); }
-    $('#captions').textContent='💬 '+CAPTIONS[capIdx++ % CAPTIONS.length];
+    $('#captions').textContent = prefs().captions ? CAPTIONS[capIdx++ % CAPTIONS.length] : ''; capIdx++;
   };
   rotateSpeaker();
   roomTimers.push(setInterval(rotateSpeaker, 3400));
@@ -513,10 +521,10 @@ function startRoomSimulation(){
     if(state.selected.has(who)) addChat(who,text);
   }, 9000));
   roomTimers.push(setInterval(()=>{
-    const quality=[['▂▄▆█','excellent','#34d399'],['▂▄▆_','good','#a3e635'],['▂▄__','fair','#fbbf24']];
-    const [bars,label,color]=quality[Math.random()<0.7?0:Math.random()<0.7?1:2];
-    const meter=$('#netMeter'); meter.firstChild.textContent=bars+' ';
-    $('#netLabel').textContent=label; meter.style.color=color;
+    const quality=[[4,'Excellent'],[3,'Good'],[2,'Fair']];
+    const [bars,label]=quality[Math.random()<0.7?0:Math.random()<0.7?1:2];
+    $$('#netMeter .net-bars i').forEach((bar,i)=>bar.classList.toggle('on', i<bars));
+    $('#netLabel').textContent=label;
     if(state.recording){
       const s=Math.floor((Date.now()-state.recStart)/1000);
       $('#recTime').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
@@ -530,7 +538,7 @@ function renderAnalytics(best){
   if(best){
     $('#painChart').innerHTML = members.map((m,i)=>{
       const pain=best.pains[i]; const pct=Math.min(100, pain*34);
-      return `<div class="bar-row"><span>${m.face} ${m.city}</span>
+      return `<div class="bar-row"><span>${m.city}</span>
         <span class="bar-track"><span class="bar-fill ${pain>=1.6?'hot':''}" style="display:block;width:${Math.max(4,pct)}%"></span></span>
         <strong>${pain.toFixed(1)}</strong></div>`;
     }).join('');
@@ -598,3 +606,312 @@ renderAll();
 renderStage();
 setInterval(tickClocks, 1000);
 setInterval(()=>{ if(state.room) renderParticipants(); }, 30000);
+
+/* ---------- hero product frame ---------- */
+function renderHero(best){
+  state.bestSlot = best;
+  const members = selectedMembers();
+  $('#heroBestWhen').textContent =
+    `Best time: ${dayLabel(best.start)} ${dateLabel(best.start)}, ${utcTime(best.start)} UTC · your time ${fmtLocal(best.start, userTimezone())}`;
+  $('#heroBestScore').textContent = best.score + ' / 100';
+  $('#heroBestWhy').textContent = slotExplanation(best).text + '.';
+  $('#heroTeam').innerHTML = members.map((m,i)=>{
+    const pain = best.pains[i];
+    const verdict = pain < 0.4 ? ['good','Working hours'] : pain < 1.6 ? ['ok','Shoulder time'] : ['bad','Outside hours'];
+    return `<div class="hero-person">${avatarHtml(m)}
+      <span class="who"><strong>${m.name}</strong><span class="where">${m.role}</span></span>
+      <span class="local-time">${fmtLocal(best.start, m.tz)}</span>
+      <span class="verdict ${verdict[0]}">${verdict[1]}</span></div>`;
+  }).join('');
+}
+
+/* ---------- account system (localStorage demo) ---------- */
+const ACCT_KEY='meetsync-demo-accounts', SESSION_KEY='meetsync-demo-session';
+const AVATAR_COLORS=['#0071e3','#7d5ba6','#2e7d6b','#b25e09','#3f7d3a','#a63d63','#5f6368','#1d1d1f'];
+const TIMEZONES=['America/New_York','America/Chicago','America/Denver','America/Los_Angeles',
+  'America/Toronto','America/Sao_Paulo','Europe/London','Europe/Berlin','Europe/Paris',
+  'Africa/Lagos','Asia/Dubai','Asia/Kolkata','Asia/Singapore','Asia/Tokyo','Australia/Sydney','Pacific/Auckland','UTC'];
+const defaultPrefs = () => ({ duration:30, mode:'balanced', buffer:false,
+  reminders:true, emailNotif:false, captions:true });
+function loadAccounts(){
+  try { return JSON.parse(localStorage.getItem(ACCT_KEY) || '[]'); } catch { return []; }
+}
+function saveAccounts(list){ try{ localStorage.setItem(ACCT_KEY, JSON.stringify(list)); }catch{} }
+function ensureDemoAccount(){
+  const list = loadAccounts();
+  if(!list.some(a=>a.email==='demo@meetsync.app')){
+    list.push({ name:'Demo User', email:'demo@meetsync.app', password:'meetsync-demo',
+      color:'#0071e3', timezone:Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York',
+      prefs:defaultPrefs() });
+    saveAccounts(list);
+  }
+}
+var currentUser = null;
+function prefs(){ return currentUser ? { ...defaultPrefs(), ...currentUser.prefs } : defaultPrefs(); }
+function userTimezone(){
+  return currentUser?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+}
+function userTzLabel(){ return userTimezone().replace(/_/g,' '); }
+function initialsOf(name){
+  return name.trim().split(/\s+/).slice(0,2).map(w=>w[0].toUpperCase()).join('') || 'U';
+}
+function setSession(email, remember){
+  try{
+    (remember ? localStorage : sessionStorage).setItem(SESSION_KEY, email);
+    (remember ? sessionStorage : localStorage).removeItem(SESSION_KEY);
+  }catch{}
+}
+function clearSession(){
+  try{ localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); }catch{}
+}
+function restoreSession(){
+  let email=null;
+  try{ email = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY); }catch{}
+  if(email){
+    const acct = loadAccounts().find(a=>a.email===email);
+    if(acct) signInAs(acct, false);
+  }
+}
+function applyPrefsToScheduler(){
+  const p = prefs();
+  state.duration = p.duration; state.pref = p.mode; state.buffer = p.buffer;
+  $('#durationSel').value = String(p.duration);
+  $('#prefSel').value = p.mode;
+  $('#bufferChk').checked = p.buffer;
+}
+function signInAs(acct, announce=true){
+  currentUser = acct;
+  $('#signInBtn').hidden = true;
+  $('#avatarWrap').hidden = false;
+  const btn = $('#avatarBtn');
+  btn.textContent = initialsOf(acct.name);
+  btn.style.background = acct.color || '#0071e3';
+  $('#menuName').textContent = acct.name;
+  $('#menuEmail').textContent = acct.email;
+  $('#profile').hidden = false;
+  // Reflect identity in the team list host row.
+  TEAM[0].name = acct.name + ' (Host)';
+  TEAM[0].initials = initialsOf(acct.name);
+  TEAM[0].avatar = acct.color || '#0071e3';
+  TEAM[0].tz = acct.timezone || TEAM[0].tz;
+  TEAM[0].role = 'Host · ' + userTzLabel().split('/').pop();
+  applyPrefsToScheduler();
+  renderProfile();
+  renderAll();
+  if(announce) toast('Welcome back, ' + acct.name.split(' ')[0]);
+}
+function signOut(){
+  currentUser = null;
+  clearSession();
+  $('#signInBtn').hidden = false;
+  $('#avatarWrap').hidden = true;
+  $('#avatarMenu').hidden = true;
+  $('#profile').hidden = true;
+  TEAM[0].name='You (Host)'; TEAM[0].initials='YO'; TEAM[0].avatar='#0071e3';
+  TEAM[0].tz='America/New_York'; TEAM[0].role='Product · New York'; TEAM[0].city='NYC';
+  applyPrefsToScheduler();
+  renderAll();
+  toast('Signed out');
+}
+function updateAccount(mutator){
+  const list = loadAccounts();
+  const idx = list.findIndex(a=>a.email===currentUser.email);
+  if(idx<0) return;
+  mutator(list[idx]);
+  saveAccounts(list);
+  currentUser = list[idx];
+}
+
+/* auth dialog */
+function showAuthView(which){
+  ['Signin','Signup','Forgot'].forEach(v=>{
+    $('#authView'+v).hidden = v.toLowerCase() !== which;
+  });
+}
+function openAuth(view='signin'){
+  showAuthView(view);
+  const d=$('#authDialog');
+  if(!d.open) d.showModal();
+}
+$('#signInBtn').addEventListener('click', ()=>openAuth('signin'));
+$('#authClose').addEventListener('click', ()=>$('#authDialog').close());
+$('#gotoSignup').addEventListener('click', ()=>showAuthView('signup'));
+$('#gotoSignin').addEventListener('click', ()=>showAuthView('signin'));
+$('#gotoForgot').addEventListener('click', ()=>showAuthView('forgot'));
+$('#backToSignin').addEventListener('click', ()=>showAuthView('signin'));
+$('#fillDemo').addEventListener('click', ()=>{
+  $('#siEmail').value='demo@meetsync.app'; $('#siPassword').value='meetsync-demo';
+  $('#signinError').textContent='';
+});
+$$('.show-pass').forEach(btn=>btn.addEventListener('click', ()=>{
+  const input=document.getElementById(btn.dataset.show);
+  const show = input.type==='password';
+  input.type = show ? 'text' : 'password';
+  btn.textContent = show ? 'Hide' : 'Show';
+}));
+const validEmail = e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+$('#signinForm').addEventListener('submit', e=>{
+  e.preventDefault();
+  const email=$('#siEmail').value.trim().toLowerCase(), pass=$('#siPassword').value;
+  const err=$('#signinError');
+  if(!validEmail(email)){ err.textContent='Enter a valid email address.'; return; }
+  if(!pass){ err.textContent='Enter your password.'; return; }
+  const acct=loadAccounts().find(a=>a.email===email);
+  if(!acct || acct.password!==pass){
+    err.textContent='No account matches that email and password. Try the demo account below, or create an account.';
+    return;
+  }
+  err.textContent='';
+  setSession(email, $('#siRemember').checked);
+  $('#authDialog').close();
+  signInAs(acct);
+});
+$('#signupForm').addEventListener('submit', e=>{
+  e.preventDefault();
+  const name=$('#suName').value.trim(), email=$('#suEmail').value.trim().toLowerCase(),
+        pass=$('#suPassword').value, tz=$('#suTimezone').value;
+  const err=$('#signupError');
+  if(name.length<2){ err.textContent='Enter your name.'; return; }
+  if(!validEmail(email)){ err.textContent='Enter a valid email address.'; return; }
+  if(pass.length<8){ err.textContent='Password must be at least 8 characters.'; return; }
+  const list=loadAccounts();
+  if(list.some(a=>a.email===email)){ err.textContent='An account with that email already exists. Sign in instead.'; return; }
+  const acct={ name, email, password:pass, color:'#0071e3', timezone:tz, prefs:defaultPrefs() };
+  list.push(acct); saveAccounts(list);
+  err.textContent='';
+  setSession(email, true);
+  $('#authDialog').close();
+  signInAs(acct, false);
+  toast('Account created. Welcome, ' + name.split(' ')[0]);
+  document.getElementById('profile').scrollIntoView({behavior:'smooth'});
+});
+$('#forgotForm').addEventListener('submit', e=>{
+  e.preventDefault();
+  const email=$('#fpEmail').value.trim().toLowerCase();
+  const err=$('#forgotError'), ok=$('#forgotSuccess');
+  ok.textContent='';
+  if(!validEmail(email)){ err.textContent='Enter a valid email address.'; return; }
+  const list=loadAccounts();
+  const acct=list.find(a=>a.email===email);
+  if(!acct){ err.textContent='No demo account uses that email.'; return; }
+  err.textContent='';
+  acct.password='reset-' + Math.random().toString(36).slice(2,8);
+  saveAccounts(list);
+  ok.textContent=`Reset link simulated. Your temporary password is ${acct.password} — sign in with it.`;
+});
+
+/* avatar menu */
+$('#avatarBtn').addEventListener('click', ()=>{
+  const menu=$('#avatarMenu');
+  menu.hidden=!menu.hidden;
+  $('#avatarBtn').setAttribute('aria-expanded', String(!menu.hidden));
+});
+document.addEventListener('click', e=>{
+  if(!e.target.closest('#avatarWrap')) $('#avatarMenu').hidden=true;
+});
+$$('#avatarMenu a').forEach(a=>a.addEventListener('click', ()=>{ $('#avatarMenu').hidden=true; }));
+$('#signOutBtn').addEventListener('click', signOut);
+$('#signOutBtn2').addEventListener('click', signOut);
+
+/* profile */
+function fillTimezoneSelect(sel, value){
+  const zones=[...new Set([value, Intl.DateTimeFormat().resolvedOptions().timeZone, ...TIMEZONES].filter(Boolean))];
+  sel.innerHTML=zones.map(z=>`<option value="${z}">${z.replace(/_/g,' ')}</option>`).join('');
+  sel.value=value;
+}
+function renderProfile(){
+  if(!currentUser) return;
+  $('#profileAvatar').textContent=initialsOf(currentUser.name);
+  $('#profileAvatar').style.background=currentUser.color||'#0071e3';
+  $('#profileNameLabel').textContent=currentUser.name;
+  $('#profileEmailLabel').textContent=currentUser.email;
+  $('#pfName').value=currentUser.name;
+  $('#pfEmail').value=currentUser.email;
+  fillTimezoneSelect($('#pfTimezone'), currentUser.timezone);
+  $('#pfColors').innerHTML=AVATAR_COLORS.map(c=>
+    `<button type="button" class="swatch" role="radio" data-color="${c}" style="background:${c}"
+      aria-checked="${c===currentUser.color}" aria-label="Avatar color ${c}"></button>`).join('');
+  $$('#pfColors .swatch').forEach(sw=>sw.addEventListener('click', ()=>{
+    $$('#pfColors .swatch').forEach(x=>x.setAttribute('aria-checked','false'));
+    sw.setAttribute('aria-checked','true');
+    $('#profileAvatar').style.background=sw.dataset.color;
+  }));
+  const p=prefs();
+  $('#prefDuration').value=String(p.duration);
+  $('#prefMode').value=p.mode;
+  $('#prefBuffer').checked=p.buffer;
+  $('#prefReminders').checked=p.reminders;
+  $('#prefEmailNotif').checked=p.emailNotif;
+  $('#prefCaptions').checked=p.captions;
+  renderMyMeetings();
+}
+function renderMyMeetings(){
+  const list=[...state.meetings].sort((a,b)=>new Date(a.start)-new Date(b.start));
+  $('#myMeetingsList').innerHTML = list.length ? list.map(m=>{
+    const s=new Date(m.start);
+    return `<li><span class="who"><strong>${m.title}</strong>
+      <span>${dayLabel(s)} ${dateLabel(s)} · ${utcTime(s)} UTC · ${fmtLocal(s,userTimezone())} your time · ${m.roomId}</span></span>
+      <button class="btn btn-secondary btn-sm" type="button" data-join="${m.roomId}" data-title="${m.title}">Join</button></li>`;
+  }).join('') : '<li class="hint">No meetings yet. Book one from the scheduler.</li>';
+  $$('#myMeetingsList [data-join]').forEach(b=>b.addEventListener('click', ()=>{
+    joinRoom(b.dataset.join, b.dataset.title);
+    document.getElementById('room').scrollIntoView({behavior:'smooth'});
+  }));
+}
+$('#profileForm').addEventListener('submit', e=>{
+  e.preventDefault();
+  const name=$('#pfName').value.trim(), email=$('#pfEmail').value.trim().toLowerCase(),
+        tz=$('#pfTimezone').value;
+  const color=$('#pfColors .swatch[aria-checked="true"]')?.dataset.color || currentUser.color;
+  const msg=$('#profileMsg');
+  if(name.length<2){ msg.textContent='Enter your name.'; return; }
+  if(!validEmail(email)){ msg.textContent='Enter a valid email address.'; return; }
+  if(loadAccounts().some(a=>a.email===email && a.email!==currentUser.email)){
+    msg.textContent='Another account already uses that email.'; return;
+  }
+  const oldEmail=currentUser.email;
+  updateAccount(a=>{ a.name=name; a.email=email; a.timezone=tz; a.color=color; });
+  if(email!==oldEmail) setSession(email, true);
+  msg.textContent='';
+  signInAs(currentUser, false);
+  toast('Profile saved. Scheduler now uses ' + tz.replace(/_/g,' ') + '.');
+});
+$('#prefsForm').addEventListener('submit', e=>{
+  e.preventDefault();
+  updateAccount(a=>{ a.prefs={
+    duration:+$('#prefDuration').value, mode:$('#prefMode').value,
+    buffer:$('#prefBuffer').checked, reminders:$('#prefReminders').checked,
+    emailNotif:$('#prefEmailNotif').checked, captions:$('#prefCaptions').checked,
+  };});
+  applyPrefsToScheduler();
+  renderAll();
+  toast('Preferences saved and applied to the scheduler.');
+});
+$('#deleteAccountBtn').addEventListener('click', ()=>{
+  if(!confirm('Delete your demo account? This removes it from this browser.')) return;
+  saveAccounts(loadAccounts().filter(a=>a.email!==currentUser.email));
+  signOut();
+  toast('Account deleted');
+});
+
+/* room side tabs */
+function showSideTab(which){
+  const chat = which==='chat';
+  $('#tabChat').classList.toggle('active', chat);
+  $('#tabPeople').classList.toggle('active', !chat);
+  $('#tabChat').setAttribute('aria-selected', String(chat));
+  $('#tabPeople').setAttribute('aria-selected', String(!chat));
+  $('#panelChat').hidden=!chat;
+  $('#panelPeople').hidden=chat;
+}
+$('#tabChat').addEventListener('click', ()=>showSideTab('chat'));
+$('#tabPeople').addEventListener('click', ()=>showSideTab('people'));
+
+/* keep My meetings fresh after booking/creating */
+const _renderCalendar = renderCalendar;
+renderCalendar = function(){ _renderCalendar(); if(currentUser) renderMyMeetings(); };
+
+/* init account */
+ensureDemoAccount();
+fillTimezoneSelect($('#suTimezone'), Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York');
+restoreSession();
