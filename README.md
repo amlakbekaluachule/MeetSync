@@ -73,6 +73,57 @@ MeetSync is a microservices monorepo (npm workspaces):
 
 ---
 
+## 🔬 Advanced systems
+
+Four subsystems go well beyond the starter feature set. Each is
+self-contained, dependency-light, and covered by deterministic tests
+(`npm test` — 55 checks across the workspaces, plus the 28-check
+`npm run smoke` end-to-end suite).
+
+### SFU-lite media routing — `packages/signaling/src/sfu/`
+- **GCC-style bandwidth estimation** (`BandwidthEstimator.ts`): a
+  delay-based congestion estimator implemented from scratch —
+  inter-arrival delay variation, a least-squares trendline filter, an
+  adaptive-threshold overuse detector, and AIMD rate control, in the
+  spirit of draft-ietf-rmcat-gcc (a simplification, not a libwebrtc port).
+- **Simulcast layer selection** (`Simulcast.ts`): a 180p/360p/720p
+  ladder with headroom budgeting and hysteresis — downgrades are
+  immediate, upgrades require margin, so streams don't flap.
+- **Selective forwarding** (`SfuRouter.ts`): per-subscriber budget
+  allocation with active-speaker priority and forward/drop accounting.
+  Tests drive it with synthetic packet/RTT traces and verify layer
+  switching when a subscriber's bandwidth collapses and recovers.
+
+### Live transcription pipeline — `packages/ai-service/src/services/TranscriptionService.ts`
+Chunk-wise caption assembly (interim replacement, out-of-order final
+sorting, utterance merging), speaker labels from audio-track metadata,
+caption latency percentiles (mean / p50 / p95 / max), and a
+token-indexed searchable transcript store with per-speaker speaking
+time. Scope, stated honestly: this module performs **no speech
+recognition** — in production chunks arrive from an STT provider, and
+offline it replays scripted caption fixtures (`ScriptedCaptionSource`).
+
+### Meeting intelligence — `packages/ai-service/src/services/MeetingIntelligence.ts`
+Deterministic, rule-based extraction over transcript segments —
+explicitly not an LLM. Speech patterns (`I will …`, `Priya will … by
+Friday`, `we decided …`) yield action items with owners and resolved
+due dates, plus decisions, a structured summary (speaking share,
+topics), a markdown rendering, and a follow-up email draft grouped by
+owner. Every extraction records which pattern fired, and the summary
+discloses that phrasings outside the pattern set may be missed.
+
+### Timezone-correct scheduling — `packages/ai-service/src/services/AvailabilityEngine.ts`
+Availability intersection in each participant's **local** working
+hours, converted with the real IANA tz database (via `Intl`) instead
+of a fixed UTC window. Offsets are evaluated per instant, so DST
+transitions — including the March/October weeks where the US and EU
+change clocks on different dates and the transatlantic overlap moves
+by an hour — are handled correctly. Slots are ranked by mid-workday
+preference across all participants. Covered by dedicated DST-boundary
+tests (spring-forward, fall-back, and both mismatch weeks).
+
+---
+
 ## 🚀 Quick Start
 
 Requires Node.js ≥ 18 and npm ≥ 9.
