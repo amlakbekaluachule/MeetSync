@@ -2,6 +2,14 @@ import OpenAI from 'openai';
 import { Pool } from 'pg';
 import { logger } from '../utils/logger';
 import { CalendarService } from './CalendarService';
+import {
+  findOptimalSlots,
+  type ParticipantAvailability,
+  type RankedSlot,
+} from './AvailabilityEngine';
+
+export { findOptimalSlots };
+export type { ParticipantAvailability, RankedSlot };
 
 export interface TimeSlot {
   startTime: string;
@@ -115,6 +123,26 @@ export class SchedulingService {
     const commonSlots = findCommonSlots(allAvailabilities, duration);
     const suggestions = await this.rankTimeSlots(commonSlots, preferences);
     return suggestions.slice(0, 5);
+  }
+
+  /**
+   * Timezone-correct slot search. Unlike suggestOptimalTimes (which
+   * scans a fixed UTC business window), this intersects each
+   * participant's local working hours using the IANA tz database, so
+   * DST transitions and cross-region teams are handled correctly.
+   * Pure and deterministic: no database or calendar access.
+   */
+  findSlotsAcrossTimezones(
+    participants: ParticipantAvailability[],
+    durationMinutes: number,
+    options: { from?: Date; days?: number; limit?: number } = {}
+  ): RankedSlot[] {
+    return findOptimalSlots(participants, {
+      durationMinutes,
+      from: options.from,
+      days: options.days,
+      limit: options.limit,
+    });
   }
 
   async scheduleMeeting(
