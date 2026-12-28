@@ -101,6 +101,39 @@ test('resolveDueDate handles weekday, tomorrow, EOD and ISO forms', () => {
   assert.equal(resolveDueDate('no date here', MEETING_DATE), null);
 });
 
+test('resolveDueDate handles next-weekday, end-of-week, in-N-days and bare due-weekday', () => {
+  // Meeting is Wednesday 2027-01-06.
+  // "by next Friday" is the Friday of next week, not 2027-01-08.
+  assert.equal(resolveDueDate('send it by next Friday', MEETING_DATE)?.dueDate, '2027-01-15');
+  assert.equal(resolveDueDate('send it by next Wednesday', MEETING_DATE)?.dueDate, '2027-01-13');
+  // End of week = this week's Friday.
+  assert.equal(resolveDueDate('send it by end of week', MEETING_DATE)?.dueDate, '2027-01-08');
+  assert.equal(resolveDueDate('send it by end of the week', MEETING_DATE)?.dueDate, '2027-01-08');
+  // Relative day counts.
+  assert.equal(resolveDueDate('send it in 3 days', MEETING_DATE)?.dueDate, '2027-01-09');
+  assert.equal(resolveDueDate('send it in 1 day', MEETING_DATE)?.dueDate, '2027-01-07');
+  // "due Friday" without "by".
+  assert.equal(resolveDueDate('the draft is due Friday', MEETING_DATE)?.dueDate, '2027-01-08');
+});
+
+test('new due phrases are stripped from the extracted task text', () => {
+  const segments = [
+    seg('Alice', 'I will send the compliance summary by next Friday', 0, 2000),
+    seg('Bob', 'I will finish the migration in 3 days', 2000, 4000),
+    seg('Priya', 'I will circulate the notes by end of week', 4000, 6000),
+  ];
+  const items = extractActionItems(segments, PARTICIPANTS, MEETING_DATE);
+  assert.equal(items.length, 3);
+  const byOwner = new Map(items.map((i) => [i.owner, i]));
+  assert.equal(byOwner.get('Alice')?.dueDate, '2027-01-15');
+  assert.match(byOwner.get('Alice')?.task ?? '', /compliance summary/);
+  assert.ok(!(byOwner.get('Alice')?.task ?? '').toLowerCase().includes('next friday'));
+  assert.equal(byOwner.get('Bob')?.dueDate, '2027-01-09');
+  assert.ok(!(byOwner.get('Bob')?.task ?? '').toLowerCase().includes('in 3 days'));
+  assert.equal(byOwner.get('Priya')?.dueDate, '2027-01-08');
+  assert.ok(!(byOwner.get('Priya')?.task ?? '').toLowerCase().includes('end of week'));
+});
+
 test('summary aggregates participants, speaking share, topics', () => {
   const summary = summarizeMeeting('Launch sync', FIXTURE, MEETING_DATE);
   assert.deepEqual(summary.participants.sort(), ['Alice', 'Bob', 'Priya']);
