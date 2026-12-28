@@ -8,7 +8,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const HOUR = 3600_000, MIN = 60_000;
 
 const TEAM = [
-  { id:'you',  name:'You (Host)', role:'Product · New York',  tz:'America/New_York',    city:'NYC', initials:'YO', avatar:'#0071e3', work:[9,17] },
+  { id:'you',  name:'You (Host)', role:'Product · New York',  tz:'America/New_York',    city:'NYC', initials:'YO', avatar:'#6D28D9', work:[9,17] },
   { id:'maya', name:'Maya Chen',  role:'Design · San Francisco', tz:'America/Los_Angeles', city:'SFO', initials:'MC', avatar:'#7d5ba6', work:[9,17] },
   { id:'liam', name:'Liam Osei',  role:'Backend · London',    tz:'Europe/London',       city:'LDN', initials:'LO', avatar:'#2e7d6b', work:[9,17] },
   { id:'sofia',name:'Sofia Rossi',role:'ML · Berlin',         tz:'Europe/Berlin',       city:'BER', initials:'SR', avatar:'#b25e09', work:[9,17] },
@@ -109,8 +109,8 @@ function allSlots(){
   return { slots, anchor, today };
 }
 function heatColor(score){
-  if(score>=82) return '#0071e3'; if(score>=68) return '#93c5fd';
-  if(score>=50) return '#dbeafe'; if(score>=34) return '#fdeeda'; return '#fdecec';
+  if(score>=82) return '#6D28D9'; if(score>=68) return '#C4B5FD';
+  if(score>=50) return '#EDE9FE'; if(score>=34) return '#fdeeda'; return '#fdecec';
 }
 function slotExplanation(slot){
   const members = selectedMembers();
@@ -627,7 +627,7 @@ function renderHero(best){
 
 /* ---------- account system (localStorage demo) ---------- */
 const ACCT_KEY='meetsync-demo-accounts', SESSION_KEY='meetsync-demo-session';
-const AVATAR_COLORS=['#0071e3','#7d5ba6','#2e7d6b','#b25e09','#3f7d3a','#a63d63','#5f6368','#1d1d1f'];
+const AVATAR_COLORS=['#6D28D9','#7d5ba6','#2e7d6b','#b25e09','#3f7d3a','#a63d63','#5f6368','#1d1d1f'];
 const TIMEZONES=['America/New_York','America/Chicago','America/Denver','America/Los_Angeles',
   'America/Toronto','America/Sao_Paulo','Europe/London','Europe/Berlin','Europe/Paris',
   'Africa/Lagos','Asia/Dubai','Asia/Kolkata','Asia/Singapore','Asia/Tokyo','Australia/Sydney','Pacific/Auckland','UTC'];
@@ -641,7 +641,7 @@ function ensureDemoAccount(){
   const list = loadAccounts();
   if(!list.some(a=>a.email==='demo@meetsync.app')){
     list.push({ name:'Demo User', email:'demo@meetsync.app', password:'meetsync-demo',
-      color:'#0071e3', timezone:Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York',
+      color:'#6D28D9', timezone:Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York',
       prefs:defaultPrefs() });
     saveAccounts(list);
   }
@@ -685,14 +685,14 @@ function signInAs(acct, announce=true){
   $('#avatarWrap').hidden = false;
   const btn = $('#avatarBtn');
   btn.textContent = initialsOf(acct.name);
-  btn.style.background = acct.color || '#0071e3';
+  btn.style.background = acct.color || '#6D28D9';
   $('#menuName').textContent = acct.name;
   $('#menuEmail').textContent = acct.email;
   $('#profile').hidden = false;
   // Reflect identity in the team list host row.
   TEAM[0].name = acct.name + ' (Host)';
   TEAM[0].initials = initialsOf(acct.name);
-  TEAM[0].avatar = acct.color || '#0071e3';
+  TEAM[0].avatar = acct.color || '#6D28D9';
   TEAM[0].tz = acct.timezone || TEAM[0].tz;
   TEAM[0].role = 'Host · ' + userTzLabel().split('/').pop();
   applyPrefsToScheduler();
@@ -707,7 +707,7 @@ function signOut(){
   $('#avatarWrap').hidden = true;
   $('#avatarMenu').hidden = true;
   $('#profile').hidden = true;
-  TEAM[0].name='You (Host)'; TEAM[0].initials='YO'; TEAM[0].avatar='#0071e3';
+  TEAM[0].name='You (Host)'; TEAM[0].initials='YO'; TEAM[0].avatar='#6D28D9';
   TEAM[0].tz='America/New_York'; TEAM[0].role='Product · New York'; TEAM[0].city='NYC';
   applyPrefsToScheduler();
   renderAll();
@@ -776,7 +776,7 @@ $('#signupForm').addEventListener('submit', e=>{
   if(pass.length<8){ err.textContent='Password must be at least 8 characters.'; return; }
   const list=loadAccounts();
   if(list.some(a=>a.email===email)){ err.textContent='An account with that email already exists. Sign in instead.'; return; }
-  const acct={ name, email, password:pass, color:'#0071e3', timezone:tz, prefs:defaultPrefs() };
+  const acct={ name, email, password:pass, color:'#6D28D9', timezone:tz, prefs:defaultPrefs() };
   list.push(acct); saveAccounts(list);
   err.textContent='';
   setSession(email, true);
@@ -822,7 +822,7 @@ function fillTimezoneSelect(sel, value){
 function renderProfile(){
   if(!currentUser) return;
   $('#profileAvatar').textContent=initialsOf(currentUser.name);
-  $('#profileAvatar').style.background=currentUser.color||'#0071e3';
+  $('#profileAvatar').style.background=currentUser.color||'#6D28D9';
   $('#profileNameLabel').textContent=currentUser.name;
   $('#profileEmailLabel').textContent=currentUser.email;
   $('#pfName').value=currentUser.name;
