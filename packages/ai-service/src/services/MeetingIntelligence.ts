@@ -106,6 +106,17 @@ export function resolveDueDate(text: string, meetingDate: Date): DueDate | null 
     const d = new Date(base.getTime() + 86_400_000);
     return { dueDate: fmt(d), duePhrase: 'by tomorrow' };
   }
+  // "by next Friday" means the Friday of next week, not the one
+  // three days away — the plain-weekday rule below would be a week
+  // early, so this form is checked first.
+  const nextWeekdayMatch =
+    /\bby\s+next\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/.exec(lower);
+  if (nextWeekdayMatch) {
+    const target = WEEKDAYS[nextWeekdayMatch[1]];
+    const delta = ((target - base.getUTCDay() + 7) % 7) + 7;
+    const d = new Date(base.getTime() + delta * 86_400_000);
+    return { dueDate: fmt(d), duePhrase: nextWeekdayMatch[0] };
+  }
   const weekdayMatch = /\bby\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/.exec(
     lower
   );
@@ -114,6 +125,27 @@ export function resolveDueDate(text: string, meetingDate: Date): DueDate | null 
     const delta = (target - base.getUTCDay() + 7) % 7;
     const d = new Date(base.getTime() + delta * 86_400_000);
     return { dueDate: fmt(d), duePhrase: weekdayMatch[0] };
+  }
+  const dueWeekdayMatch =
+    /\bdue\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/.exec(lower);
+  if (dueWeekdayMatch) {
+    const target = WEEKDAYS[dueWeekdayMatch[1]];
+    const delta = (target - base.getUTCDay() + 7) % 7;
+    const d = new Date(base.getTime() + delta * 86_400_000);
+    return { dueDate: fmt(d), duePhrase: dueWeekdayMatch[0] };
+  }
+  const endOfWeekMatch = /\bby\s+end of (the\s+)?week\b/.exec(lower);
+  if (endOfWeekMatch) {
+    // Friday of the meeting's week (the coming Friday, if the
+    // meeting itself is at the weekend).
+    const delta = (5 - base.getUTCDay() + 7) % 7;
+    const d = new Date(base.getTime() + delta * 86_400_000);
+    return { dueDate: fmt(d), duePhrase: endOfWeekMatch[0] };
+  }
+  const inDaysMatch = /\bin\s+(\d{1,3})\s+days?\b/.exec(lower);
+  if (inDaysMatch) {
+    const d = new Date(base.getTime() + Number(inDaysMatch[1]) * 86_400_000);
+    return { dueDate: fmt(d), duePhrase: inDaysMatch[0] };
   }
   return null;
 }
