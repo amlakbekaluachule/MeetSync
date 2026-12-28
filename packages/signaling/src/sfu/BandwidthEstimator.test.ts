@@ -81,3 +81,80 @@ test('reordered packets do not corrupt the trend', () => {
   assert.ok(Number.isFinite(est.getEstimateBps()));
   assert.equal(est.getPacketCount(), 101);
 });
+
+test('a reordered packet does not poison the next delta (regression)', () => {
+  const est = new BandwidthEstimator();
+  healthyTrace(est, 100); // last: sent 990, received 1040, all deltas 0
+  // Late arrival of an old packet.
+  est.addPacket({ sentAtMs: 500, receivedAtMs: 1050, sizeBytes: 1200 });
+  // The stream continues on its healthy cadence.
+  for (let j = 0; j < 20; j++) {
+    est.addPacket({
+      sentAtMs: (100 + j) * 10,
+      receivedAtMs: (100 + j) * 10 + 50,
+      sizeBytes: 1200,
+    });
+  }
+  // The old code overwrote the reference pointers with the stale
+  // packet, so the next delta swung by -500 ms and the detector
+  // flipped to underuse. The trend must stay flat instead.
+  assert.ok(
+    Math.abs(est.getTrendSlopeMsPerSec()) < 5,
+    `slope should stay flat, got ${est.getTrendSlopeMsPerSec()}`
+  );
+  assert.notEqual(est.getState(), 'underuse');
+});
+
+test('loss burst on a delay-clean path cuts the estimate', () => {
+  const est = new BandwidthEstimator();
+  // 100 pkt/s with sequence numbers; every 5th packet is dropped by
+  // the path (20% loss). Survivors arrive with perfect spacing, so
+  // the delay filter sees nothing wrong — only the loss controller
+  // can react.
+  for (let seq = 0; seq < 600; seq++) {
+    if (seq % 5 === 4) continue;
+    est.addPacket({
+      sentAtMs: seq * 10,
+      receivedAtMs: seq * 10 + 50,
+      sizeBytes: 1200,
+      seq,
+    });
+  }
+  assert.ok(est.getLossFraction() > 0.1, `loss fraction ${est.getLossFraction()}`);
+  assert.notEqual(est.getState(), 'overuse'); // delay path stayed clean
+  assert.ok(
+    est.getEstimateBps() < 300_000,
+    `loss must cut the estimate below its start, got ${est.getEstimateBps()}`
+  );
+});
+
+test('light loss (1%) leaves the delay controller in charge', () => {
+  const est = new BandwidthEstimator();
+  for (let seq = 0; seq < 500; seq++) {
+    if (seq % 100 === 99) continue;
+    est.addPacket({
+      sentAtMs: seq * 10,
+      receivedAtMs: seq * 10 + 50,
+      sizeBytes: 1200,
+      seq,
+    });
+  }
+  assert.ok(est.getLossFraction() <= 0.02);
+  assert.ok(
+    est.getEstimateBps() > 900_000,
+    `estimate should grow like the healthy path, got ${est.getEstimateBps()}`
+  );
+});
+
+test('duplicate and reordered sequence numbers are not counted as loss', () => {
+  const est = new BandwidthEstimator();
+  for (let seq = 0; seq < 200; seq++) {
+    est.addPacket({ sentAtMs: seq * 10, receivedAtMs: seq * 10 + 50, sizeBytes: 1200, seq });
+    if (seq === 100) {
+      // A duplicate and a late retransmission arrive.
+      est.addPacket({ sentAtMs: 1000, receivedAtMs: seq * 10 + 55, sizeBytes: 1200, seq: 100 });
+      est.addPacket({ sentAtMs: 500, receivedAtMs: seq * 10 + 56, sizeBytes: 1200, seq: 50 });
+    }
+  }
+  assert.equal(est.getLossFraction(), 0);
+});

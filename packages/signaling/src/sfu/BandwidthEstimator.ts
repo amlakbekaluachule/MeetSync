@@ -20,6 +20,13 @@
  *   4. AIMD rate control: multiplicative increase while the path is
  *      under-used or normal, multiplicative decrease (x0.85) on
  *      overuse.
+ *   5. Loss-based control (when packets carry sequence numbers):
+ *      the delay filter cannot see a policer or a lossy link dropping
+ *      packets — the survivors arrive with pristine spacing while a
+ *      fifth of the stream vanishes. GCC therefore pairs the delay
+ *      controller with a loss controller, and so does this: epoch
+ *      loss above 10% forces a decrease, 2–10% holds the estimate,
+ *      below 2% leaves the delay controller in charge.
  *
  * It consumes the timing of packets the SFU *receives* from a
  * publisher (or, mirrored, that a subscriber receives) and produces
@@ -34,6 +41,12 @@ export interface PacketTiming {
   /** Receiver-side timestamp, ms (same clock family as sentAtMs deltas). */
   receivedAtMs: number;
   sizeBytes: number;
+  /**
+   * Optional transport sequence number. When present, gaps between
+   * consecutive sequence numbers feed the loss-based controller;
+   * reordered and duplicate packets never count as loss.
+   */
+  seq?: number;
 }
 
 export interface EstimatorOptions {
@@ -78,6 +91,11 @@ export class BandwidthEstimator {
   private bytesInEpoch = 0;
   private measuredBps = 0;
   private packetsSeen = 0;
+  private lastSeq: number | null = null;
+  private receivedInEpoch = 0;
+  private lostInEpoch = 0;
+  /** Loss fraction over the most recently closed epoch (0 when unknown). */
+  private lossFraction = 0;
 
   constructor(options: EstimatorOptions = {}) {
     this.estimateBps = options.initialBps ?? DEFAULTS.initialBps;
@@ -90,21 +108,34 @@ export class BandwidthEstimator {
   addPacket(p: PacketTiming): void {
     this.packetsSeen++;
     this.bytesInEpoch += p.sizeBytes;
+    this.trackLoss(p);
 
-    if (this.prevSentAtMs !== null && this.prevReceivedAtMs !== null) {
+    // A reordered packet (older sender timestamp than the previous
+    // packet) must not move the reference pointers. The old code
+    // skipped its delay sample but still overwrote prevSent/prevRecv
+    // with the stale packet, so the *next* packet's delta was computed
+    // against the wrong predecessor — one late packet injected a
+    // spurious swing of hundreds of ms into the cumulative delay and
+    // flipped the detector to underuse. Reordered packets now count
+    // toward the measured rate and loss statistics only.
+    const outOfOrder =
+      this.prevSentAtMs !== null && p.sentAtMs < this.prevSentAtMs;
+    if (
+      this.prevSentAtMs !== null &&
+      this.prevReceivedAtMs !== null &&
+      !outOfOrder
+    ) {
       const sendDelta = p.sentAtMs - this.prevSentAtMs;
       const recvDelta = p.receivedAtMs - this.prevReceivedAtMs;
-      // Ignore non-monotonic sender timestamps (reordered packets carry
-      // no useful queue signal for this simple filter).
-      if (sendDelta >= 0) {
-        this.cumDelayMs += recvDelta - sendDelta;
-        this.samples.push({ arrivalMs: p.receivedAtMs, cumDelayMs: this.cumDelayMs });
-        if (this.samples.length > this.windowSize) this.samples.shift();
-        this.updateTrend();
-      }
+      this.cumDelayMs += recvDelta - sendDelta;
+      this.samples.push({ arrivalMs: p.receivedAtMs, cumDelayMs: this.cumDelayMs });
+      if (this.samples.length > this.windowSize) this.samples.shift();
+      this.updateTrend();
     }
-    this.prevSentAtMs = p.sentAtMs;
-    this.prevReceivedAtMs = p.receivedAtMs;
+    if (!outOfOrder) {
+      this.prevSentAtMs = p.sentAtMs;
+      this.prevReceivedAtMs = p.receivedAtMs;
+    }
 
     if (this.lastEpochAtMs === null) {
       this.lastEpochAtMs = p.receivedAtMs;
@@ -112,9 +143,28 @@ export class BandwidthEstimator {
       const elapsedSec = (p.receivedAtMs - this.lastEpochAtMs) / 1000;
       this.measuredBps = elapsedSec > 0 ? (this.bytesInEpoch * 8) / elapsedSec : 0;
       this.bytesInEpoch = 0;
+      const seen = this.receivedInEpoch + this.lostInEpoch;
+      this.lossFraction = seen > 0 ? this.lostInEpoch / seen : 0;
+      this.receivedInEpoch = 0;
+      this.lostInEpoch = 0;
       this.lastEpochAtMs = p.receivedAtMs;
       this.updateEstimate();
     }
+  }
+
+  /** Sequence-gap accounting for the loss-based controller. */
+  private trackLoss(p: PacketTiming): void {
+    if (p.seq === undefined) return;
+    this.receivedInEpoch++;
+    if (this.lastSeq === null) {
+      this.lastSeq = p.seq;
+      return;
+    }
+    const gap = p.seq - this.lastSeq - 1;
+    if (gap > 0) this.lostInEpoch += gap;
+    // Reordered/duplicate packets (seq at or below the high-water
+    // mark) are not loss and never move the mark backwards.
+    if (p.seq > this.lastSeq) this.lastSeq = p.seq;
   }
 
   /** Least-squares slope of cumulative delay variation vs arrival time. */
@@ -158,16 +208,23 @@ export class BandwidthEstimator {
   }
 
   private updateEstimate(): void {
+    let factor: number;
     switch (this.state) {
       case 'overuse':
-        this.estimateBps *= 0.85;
+        factor = 0.85;
         break;
       case 'underuse':
-        this.estimateBps *= 1.08;
+        factor = 1.08;
         break;
       default:
-        this.estimateBps *= 1.04;
+        factor = 1.04;
     }
+    // Loss-based control caps whatever the delay controller wants:
+    // heavy loss forces a decrease even on a delay-clean path, and
+    // moderate loss forbids increases the path has not earned.
+    if (this.lossFraction > 0.1) factor = Math.min(factor, 0.85);
+    else if (this.lossFraction > 0.02) factor = Math.min(factor, 1.0);
+    this.estimateBps *= factor;
     // Never let the estimate run far ahead of what the path has
     // actually carried recently; that keeps a fresh estimator honest.
     if (this.measuredBps > 0) {
@@ -194,6 +251,11 @@ export class BandwidthEstimator {
 
   getMeasuredBps(): number {
     return Math.round(this.measuredBps);
+  }
+
+  /** Packet-loss fraction over the most recently closed epoch. */
+  getLossFraction(): number {
+    return this.lossFraction;
   }
 
   getPacketCount(): number {
