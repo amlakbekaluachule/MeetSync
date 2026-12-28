@@ -77,7 +77,7 @@ MeetSync is a microservices monorepo (npm workspaces):
 
 Four subsystems go well beyond the starter feature set. Each is
 self-contained, dependency-light, and covered by deterministic tests
-(`npm test` — 55 checks across the workspaces, plus the 28-check
+(`npm test` — 78 checks across the workspaces, plus the 28-check
 `npm run smoke` end-to-end suite).
 
 ### SFU-lite media routing — `packages/signaling/src/sfu/`
@@ -86,6 +86,19 @@ self-contained, dependency-light, and covered by deterministic tests
   inter-arrival delay variation, a least-squares trendline filter, an
   adaptive-threshold overuse detector, and AIMD rate control, in the
   spirit of draft-ietf-rmcat-gcc (a simplification, not a libwebrtc port).
+  Two hardening details: reordered packets never move the delay
+  filter's reference pointers (one late packet used to inject a
+  ~500 ms phantom swing into the cumulative delay), and when packets
+  carry sequence numbers a GCC-style **loss controller** caps the
+  delay controller — epoch loss above 10% forces a decrease, 2–10%
+  holds — because a policer dropping 20% of packets leaves the
+  survivors' spacing pristine and the delay filter blind.
+- **Adaptive jitter buffer** (`JitterBuffer.ts`): RFC 3550
+  interarrival jitter estimation drives a target playout delay
+  (min + 4·J, clamped to [20 ms, 300 ms]) that grows within a few
+  packets of a jitter burst and relaxes back on calm paths; playout
+  times are anchored on the first packet, and packets arriving after
+  their own playout time are dropped and counted as late.
 - **Simulcast layer selection** (`Simulcast.ts`): a 180p/360p/720p
   ladder with headroom budgeting and hysteresis — downgrades are
   immediate, upgrades require margin, so streams don't flap.
@@ -102,6 +115,11 @@ token-indexed searchable transcript store with per-speaker speaking
 time. Scope, stated honestly: this module performs **no speech
 recognition** — in production chunks arrive from an STT provider, and
 offline it replays scripted caption fixtures (`ScriptedCaptionSource`).
+Alongside the boolean store, `TranscriptSearch.ts` provides a
+**BM25-ranked index** (k1 = 1.2, b = 0.75, non-negative idf) with
+optional speaker filtering — the boolean index can only say a segment
+matches; BM25 ranks the segment the discussion happened in above the
+one that mentions the term in passing.
 
 ### Meeting intelligence — `packages/ai-service/src/services/MeetingIntelligence.ts`
 Deterministic, rule-based extraction over transcript segments —
@@ -109,8 +127,12 @@ explicitly not an LLM. Speech patterns (`I will …`, `Priya will … by
 Friday`, `we decided …`) yield action items with owners and resolved
 due dates, plus decisions, a structured summary (speaking share,
 topics), a markdown rendering, and a follow-up email draft grouped by
-owner. Every extraction records which pattern fired, and the summary
-discloses that phrasings outside the pattern set may be missed.
+owner. Due-date resolution covers ISO dates, `by EOD` / `by tomorrow`,
+`by <weekday>`, `by next <weekday>` (a week later than the plain
+form), `due <weekday>`, `by end of week`, and `in N days` — each
+phrase is stripped from the extracted task text. Every extraction
+records which pattern fired, and the summary discloses that phrasings
+outside the pattern set may be missed.
 
 ### Timezone-correct scheduling — `packages/ai-service/src/services/AvailabilityEngine.ts`
 Availability intersection in each participant's **local** working
@@ -120,7 +142,15 @@ transitions — including the March/October weeks where the US and EU
 change clocks on different dates and the transatlantic overlap moves
 by an hour — are handled correctly. Slots are ranked by mid-workday
 preference across all participants. Covered by dedicated DST-boundary
-tests (spring-forward, fall-back, and both mismatch weeks).
+tests (spring-forward, fall-back, and both mismatch weeks). On top of
+the engine, `ConflictResolver.ts` works from the organizer's end:
+given a proposed time it diagnoses *why* it fails per participant
+(busy / outside-hours / non-working-day, with the clashing interval
+or local window named) and returns ranked alternative slots ordered
+by distance from the proposal, each with per-participant local times
+and its signed shift — the tests pin the 2027 mismatch weeks, where
+the same 13:30 UTC proposal is a conflict on Mar 8 and viable on
+Mar 15 purely because the US moved its clocks first.
 
 ---
 
