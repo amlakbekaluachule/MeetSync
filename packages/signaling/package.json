@@ -9,7 +9,7 @@
     "start": "node dist/index.js",
     "lint": "eslint src --ext .ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/services/RoomManager.test.ts src/sfu/BandwidthEstimator.test.ts src/sfu/SfuRouter.test.ts src/sfu/JitterBuffer.test.ts"
+    "test": "tsx --test src/services/RoomManager.test.ts src/sfu/BandwidthEstimator.test.ts src/sfu/SfuRouter.test.ts src/sfu/JitterBuffer.test.ts src/sfu/QualityPredictor.test.ts"
   },
   "dependencies": {
     "@socket.io/redis-adapter": "^8.3.0",
