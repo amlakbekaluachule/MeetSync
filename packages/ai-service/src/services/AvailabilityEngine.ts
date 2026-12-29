@@ -14,6 +14,12 @@
  * weeks where the US and EU change clocks on different dates the
  * transatlantic overlap window moves by an hour. All of that falls out
  * of evaluating offsets per instant.
+ *
+ * Working windows whose end is not after their start (22:00–06:00)
+ * wrap past local midnight: the window is anchored to the local date
+ * it starts on, which is the date that must be a working day, and a
+ * slot in the small hours is checked against the tail of the previous
+ * day's window as well as its own day's.
  */
 
 export interface BusyInterval {
@@ -227,36 +233,154 @@ function prepare(p: ParticipantAvailability): PreparedParticipant {
   };
 }
 
+export type WindowCheck =
+  | { ok: true; dayProgress: number }
+  | { ok: false; reason: 'non-working-day' | 'outside-hours' };
+
+interface WindowSpec {
+  timeZone: string;
+  workStartMin: number;
+  workEndMin: number;
+  workingDays: Set<number>;
+}
+
+interface LocalDate {
+  year: number;
+  month: number;
+  day: number;
+  weekday: number;
+}
+
+/** Shift a local calendar date by whole days. Pure calendar math on
+ *  the date fields (via Date.UTC), so DST never distorts it. */
+function shiftLocalDate(date: LocalDate, deltaDays: number): LocalDate {
+  const t = new Date(Date.UTC(date.year, date.month - 1, date.day + deltaDays));
+  return {
+    year: t.getUTCFullYear(),
+    month: t.getUTCMonth() + 1,
+    day: t.getUTCDate(),
+    weekday: t.getUTCDay(),
+  };
+}
+
+/**
+ * Check whether [startMs, endMs) lies entirely inside one of the
+ * participant's working windows, in instants rather than wall-clock
+ * minutes, so a window that contains a DST transition is measured in
+ * elapsed time and its boundaries are the real zoned instants.
+ *
+ * A window whose end is not after its start (e.g. 22:00–06:00) wraps
+ * past local midnight: it is anchored to the local date it *starts*
+ * on — that date must be a working day — and runs into the next
+ * calendar date. A slot in the small hours is therefore tested
+ * against both today's window and the tail of yesterday's.
+ */
+function checkWindowCore(w: WindowSpec, startMs: number, endMs: number): WindowCheck {
+  if (endMs <= startMs) return { ok: false, reason: 'outside-hours' };
+  const wraps = w.workEndMin <= w.workStartMin;
+  const startLocal = localParts(new Date(startMs), w.timeZone);
+  const startDate: LocalDate = {
+    year: startLocal.year,
+    month: startLocal.month,
+    day: startLocal.day,
+    weekday: startLocal.weekday,
+  };
+  const anchors = wraps ? [startDate, shiftLocalDate(startDate, -1)] : [startDate];
+
+  for (const anchor of anchors) {
+    if (!w.workingDays.has(anchor.weekday)) continue;
+    const windowStart = zonedTimeToUtc(
+      anchor.year,
+      anchor.month,
+      anchor.day,
+      Math.floor(w.workStartMin / 60),
+      w.workStartMin % 60,
+      w.timeZone
+    ).getTime();
+    const endDate = wraps ? shiftLocalDate(anchor, 1) : anchor;
+    const windowEnd = zonedTimeToUtc(
+      endDate.year,
+      endDate.month,
+      endDate.day,
+      Math.floor(w.workEndMin / 60),
+      w.workEndMin % 60,
+      w.timeZone
+    ).getTime();
+    if (startMs >= windowStart && endMs <= windowEnd) {
+      return {
+        ok: true,
+        dayProgress: (startMs - windowStart) / (windowEnd - windowStart),
+      };
+    }
+  }
+
+  // Diagnose the failure. A slot in the early hours of an overnight
+  // window belongs to the previous day's window, so its verdict rides
+  // on that day; anything else rides on the day the slot starts.
+  if (wraps && startLocal.minutesOfDay < w.workEndMin) {
+    const prev = shiftLocalDate(startDate, -1);
+    return {
+      ok: false,
+      reason: w.workingDays.has(prev.weekday) ? 'outside-hours' : 'non-working-day',
+    };
+  }
+  return {
+    ok: false,
+    reason: w.workingDays.has(startDate.weekday)
+      ? 'outside-hours'
+      : 'non-working-day',
+  };
+}
+
+/**
+ * Validate a participant's working window against a proposed slot.
+ * Shared by findOptimalSlots and ConflictResolver so both enforce
+ * exactly the same rules (timezone validity, strict "HH:MM" parsing,
+ * working days, overnight wrap) instead of diverging copies.
+ */
+export function checkWindow(
+  p: ParticipantAvailability,
+  startMs: number,
+  endMs: number
+): WindowCheck {
+  formatter(p.timeZone); // validate the zone eagerly, as prepare() does
+  return checkWindowCore(
+    {
+      timeZone: p.timeZone,
+      workStartMin: parseHHMM(p.workStart),
+      workEndMin: parseHHMM(p.workEnd),
+      workingDays: new Set(p.workingDays ?? DEFAULT_WORKING_DAYS),
+    },
+    startMs,
+    endMs
+  );
+}
+
 /**
  * Check whether [startMs, endMs) lies entirely inside the participant's
- * working window on a single local working day, and clear of busy time.
- * Returns the slot's dayProgress (start position within the workday)
- * or null when the slot is not viable for this participant.
+ * working window, and clear of busy time. Returns the slot's
+ * dayProgress (start position within the workday) or null when the
+ * slot is not viable for this participant.
  */
 function checkParticipant(
   p: PreparedParticipant,
   startMs: number,
   endMs: number
 ): number | null {
-  const tz = p.source.timeZone;
-  const startLocal = localParts(new Date(startMs), tz);
-  // End is exclusive; look at the last covered minute so a slot ending
-  // exactly at midnight belongs to the day it started on.
-  const endLocal = localParts(new Date(endMs - 60_000), tz);
-  if (
-    startLocal.year !== endLocal.year ||
-    startLocal.month !== endLocal.month ||
-    startLocal.day !== endLocal.day
-  ) {
-    return null; // crosses local midnight — not a single workday slot
-  }
-  if (!p.workingDays.has(startLocal.weekday)) return null;
-  if (startLocal.minutesOfDay < p.workStartMin) return null;
-  if (endLocal.minutesOfDay + 1 > p.workEndMin) return null;
+  const w = checkWindowCore(
+    {
+      timeZone: p.source.timeZone,
+      workStartMin: p.workStartMin,
+      workEndMin: p.workEndMin,
+      workingDays: p.workingDays,
+    },
+    startMs,
+    endMs
+  );
+  if (!w.ok) return null;
   const overlapsBusy = p.busy.some((b) => startMs < b.end && endMs > b.start);
   if (overlapsBusy) return null;
-  const span = p.workEndMin - p.workStartMin;
-  return span > 0 ? (startLocal.minutesOfDay - p.workStartMin) / span : 0;
+  return w.dayProgress;
 }
 
 /**

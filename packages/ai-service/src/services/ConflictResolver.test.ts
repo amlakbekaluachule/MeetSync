@@ -86,6 +86,53 @@ test('a busy interval is diagnosed as busy and alternatives route around it', ()
   assert.equal(res.alternatives[0].startTime, '2027-03-08T14:30:00.000Z');
 });
 
+test('malformed working hours, malformed busy data and non-positive durations throw instead of silently passing', () => {
+  // The resolver's old hand-copied "HH:MM" parser turned "banana"
+  // into NaN, every comparison came back false, and a 03:00 proposal
+  // was reported viable. The shared strict parser now throws.
+  assert.throws(
+    () => resolveConflicts([{ ...NY, workStart: 'banana' }], '2027-03-08T03:00:00Z', 60),
+    /Invalid "HH:MM" time/
+  );
+  assert.throws(
+    () =>
+      resolveConflicts(
+        [{ ...NY, busy: [{ start: 'junk', end: '2027-03-08T16:00:00Z' }] }],
+        '2027-03-08T15:00:00Z',
+        60
+      ),
+    /Invalid busy interval for ny/
+  );
+  // durationMinutes = 0 used to report any proposal viable.
+  assert.throws(() => resolveConflicts([NY], '2027-03-08T15:00:00Z', 0), /Invalid durationMinutes/);
+  assert.throws(() => resolveConflicts([NY], '2027-03-08T15:00:00Z', -30), /Invalid durationMinutes/);
+});
+
+const NIGHT: ParticipantAvailability = {
+  id: 'night',
+  timeZone: 'UTC',
+  workStart: '22:00',
+  workEnd: '06:00',
+};
+
+test('overnight participant: Saturday 02:00 is viable as the tail of Friday\u2019s window', () => {
+  // 2027-03-13 is a Saturday; Friday Mar 12 is a working day, so the
+  // window that opened Friday 22:00 is still running at Sat 02:00.
+  const res = resolveConflicts([NIGHT], '2027-03-13T02:00:00Z', 60);
+  assert.equal(res.viable, true);
+  assert.deepEqual(res.conflicts, []);
+});
+
+test('overnight participant: a midday proposal is outside-hours, a Saturday-night proposal is a non-working day', () => {
+  const midday = resolveConflicts([NIGHT], '2027-03-08T12:00:00Z', 60); // Monday noon UTC
+  assert.equal(midday.viable, false);
+  assert.equal(midday.conflicts[0].kind, 'outside-hours');
+  // Saturday 23:00: no window starts on a Saturday.
+  const satNight = resolveConflicts([NIGHT], '2027-03-13T23:00:00Z', 60);
+  assert.equal(satNight.viable, false);
+  assert.equal(satNight.conflicts[0].kind, 'non-working-day');
+});
+
 test('a Saturday proposal is a non-working-day conflict for everyone', () => {
   const res = resolveConflicts([NY, LONDON], '2027-03-13T15:00:00Z', 60);
   assert.equal(res.viable, false);
