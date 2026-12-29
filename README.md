@@ -134,6 +134,20 @@ phrase is stripped from the extracted task text. Every extraction
 records which pattern fired, and the summary discloses that phrasings
 outside the pattern set may be missed.
 
+### Talk-time analytics — `packages/ai-service/src/services/TalkTimeAnalytics.ts`
+Per-speaker talk share, turn counts, and interruption detection over
+transcript segments: a turn that starts while a different speaker
+still holds the floor (beyond a 250 ms cross-talk grace window)
+counts as an interruption, for both the interrupter and the speaker
+cut off. The meeting-health summary reports a balance score
+(normalised Shannon entropy of the talk shares, 0–100), a
+balanced / uneven / dominated verdict, and monologue flags for
+single turns of two minutes or more. The module is explicit that
+overlap timing cannot distinguish a welcomed interjection from a
+hostile cut-off — it reports the timing fact, not a judgement. The
+demo's Analytics section runs the same analysis over a sample
+transcript.
+
 ### Timezone-correct scheduling — `packages/ai-service/src/services/AvailabilityEngine.ts`
 Availability intersection in each participant's **local** working
 hours, converted with the real IANA tz database (via `Intl`) instead
