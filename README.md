@@ -148,6 +148,19 @@ hostile cut-off — it reports the timing fact, not a judgement. The
 demo's Analytics section runs the same analysis over a sample
 transcript.
 
+### Action-item tracking — `packages/ai-service/src/services/ActionItemTracker.ts`
+Extracted commitments become tracked items with a creation date and
+status. The aging report buckets open items into overdue / due
+today / due this week / later / unscheduled, ranks overdue items by
+lateness, and reports the age of the oldest open item; a per-person
+view groups open items by owner, worst offender first. All day
+arithmetic is calendar-date arithmetic: due dates and "today" are
+compared as YYYY-MM-DD dates (with "today" resolved in the viewer's
+IANA timezone), so differences stay exact across DST transitions —
+a Saturday-to-Monday span over the spring-forward is 2 days, not
+the 1 day a millisecond-floor computation would claim. The demo's
+Follow-through section runs the same bucketing over sample items.
+
 ### Timezone-correct scheduling — `packages/ai-service/src/services/AvailabilityEngine.ts`
 Availability intersection in each participant's **local** working
 hours, converted with the real IANA tz database (via `Intl`) instead
