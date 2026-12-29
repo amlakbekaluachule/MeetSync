@@ -301,6 +301,17 @@ svg{fill:currentColor}
 .ai-chip.overdue{background:#fdecec;color:var(--red)}
 .ai-chip.today{background:var(--blue-tint);color:var(--blue)}
 .ai-age{color:var(--tertiary);font-size:12.5px;white-space:nowrap}
+.cost-person{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--hairline-light);font-size:15px}
+.cost-who{display:flex;align-items:center;gap:10px;cursor:pointer}
+.cost-who input{width:18px;height:18px;accent-color:var(--blue)}
+.cost-who .avatar{width:30px;height:30px;font-size:12px}
+.cost-rate{display:flex;align-items:center;gap:4px;color:var(--secondary);font-size:14px}
+.cost-rate input{width:76px;border:1px solid var(--hairline);border-radius:10px;padding:7px 9px;font:inherit;color:var(--text)}
+.cost-controls{display:flex;gap:14px;flex-wrap:wrap;margin-top:16px}
+.cost-controls .field{flex:1;min-width:110px}
+.cost-controls input,.cost-controls select{width:100%}
+.cost-result{font-size:21px;font-weight:700;margin:18px 0 4px}
+.cost-result span{font-size:14px;font-weight:500;color:var(--secondary)}
 .week-chart{display:flex;align-items:flex-end;gap:12px;height:150px;margin-top:18px}
 .week-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:7px;height:100%;justify-content:flex-end}
 .week-col strong{font-size:14px}

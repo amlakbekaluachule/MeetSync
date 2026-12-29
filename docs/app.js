@@ -608,6 +608,39 @@ function renderTalkTime(){
     (r.monologues.length?`monologue: ${r.monologues.join(', ')}`:'no monologues');
 }
 
+/* ---------- meeting cost estimator (mirrors ai-service MeetingCost) ---------- */
+const COST_DEFAULT_RATES = { you:150, maya:110, liam:125, sofia:140, arjun:125, zoe:115 }; // $/h, editable
+const usd = cents => { const v=Math.round(cents); const d=Math.floor(v/100), r=v%100;
+  return `$${String(d).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${String(r).padStart(2, '0')}`; };
+function renderCost(){
+  const wrap=$('#costPeople'); if(!wrap) return;
+  if(!wrap.children.length){
+    wrap.innerHTML = TEAM.map(m=>
+      `<div class="cost-person">
+        <label class="cost-who"><input type="checkbox" id="costOn-${m.id}" checked /> ${avatarHtml(m)}<span>${m.name}</span></label>
+        <label class="cost-rate">$<input type="number" id="costRate-${m.id}" min="0" max="2000" step="5" value="${COST_DEFAULT_RATES[m.id]}" aria-label="Loaded hourly rate for ${m.name}" />/h</label>
+      </div>`).join('');
+    wrap.addEventListener('input', renderCost);
+    ['costDuration','costPerWeek','costWeeks'].forEach(id=>$('#'+id).addEventListener('input', renderCost));
+  }
+  const dur=+$('#costDuration').value || 0;
+  const perWeek=Math.max(0, +$('#costPerWeek').value || 0);
+  const weeks=Math.max(1, +$('#costWeeks').value || 1);
+  const occurrences=perWeek*weeks;
+  let totalCents=0; const parts=[];
+  for(const m of TEAM){
+    if(!$(`#costOn-${m.id}`).checked) continue;
+    const rate=Math.max(0, +$(`#costRate-${m.id}`).value || 0);
+    const cents=Math.round(rate*100*dur/60); // per-person rounding, then summed — matches the service
+    totalCents+=cents;
+    parts.push(`${m.name.split(' ')[0]} ${usd(cents)}`);
+  }
+  $('#costResult').innerHTML =
+    `${usd(totalCents)} <span>per meeting</span>` +
+    (occurrences>0 ? ` · ${usd(totalCents*occurrences)} <span>per series (${occurrences} meetings)</span>` : '');
+  $('#costBreakdown').textContent = parts.length ? `Per person, per meeting: ${parts.join(' · ')}` : 'No participants selected.';
+}
+
 /* ---------- backend config (optional real backend) ---------- */
 const cfg = { api:'', signal:'' };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('meetsync-demo-backend')||'{}')); } catch {}
@@ -648,6 +681,7 @@ function renderAll(){
   renderCalendar();
   renderAnalytics(best);
   renderActionItems();
+  renderCost();
   renderParticipants();
 }
 

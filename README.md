@@ -161,6 +161,18 @@ a Saturday-to-Monday span over the spring-forward is 2 days, not
 the 1 day a millisecond-floor computation would claim. The demo's
 Follow-through section runs the same bucketing over sample items.
 
+### Meeting cost estimation — `packages/ai-service/src/services/MeetingCost.ts`
+Cost per meeting is the sum over participants of loaded hourly rate
+× duration, computed in integer cents with per-person rounding to
+the nearest cent, so the per-person breakdown always reconciles
+exactly with the headline total. The rate card (role → cents/hour)
+is an explicit input — the bundled defaults are labelled
+illustrative examples — and an unknown role throws rather than
+silently costing a participant at $0. Recurring series are costed
+as per-meeting cost × an explicit occurrence count. The demo's
+Analytics section exposes the same estimator with editable rates,
+duration, and series inputs.
+
 ### Timezone-correct scheduling — `packages/ai-service/src/services/AvailabilityEngine.ts`
 Availability intersection in each participant's **local** working
 hours, converted with the real IANA tz database (via `Intl`) instead
