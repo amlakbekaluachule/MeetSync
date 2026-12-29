@@ -336,6 +336,32 @@
           <p id="talkHealth" class="health-summary"></p>
         </div>
         <div class="card">
+          <h3>Meeting cost estimator</h3>
+          <p class="hint">Loaded hourly rates are editable examples — set your team&rsquo;s real
+            rates. Cost is rate &times; duration per person, rounded to the cent, exactly as the
+            AI service&rsquo;s MeetingCost module computes it.</p>
+          <div id="costPeople"></div>
+          <div class="cost-controls">
+            <label class="field">Duration
+              <select id="costDuration">
+                <option value="15">15 min</option>
+                <option value="30" selected>30 min</option>
+                <option value="45">45 min</option>
+                <option value="60">1 hour</option>
+                <option value="90">90 min</option>
+              </select>
+            </label>
+            <label class="field">Meetings / week
+              <input id="costPerWeek" type="number" min="0" max="40" value="1" />
+            </label>
+            <label class="field">Weeks
+              <input id="costWeeks" type="number" min="1" max="52" value="12" />
+            </label>
+          </div>
+          <p class="cost-result" id="costResult"></p>
+          <p class="hint" id="costBreakdown"></p>
+        </div>
+        <div class="card">
           <h3>How the backend scales</h3>
           <ul class="scale-list">
             <li><strong>Stateless JWT services</strong> for API and AI scheduling, replicated behind a load balancer.</li>
