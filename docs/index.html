@@ -39,6 +39,7 @@
       <a href="#calendar">Calendar</a>
       <a href="#room">Room</a>
       <a href="#analytics">Analytics</a>
+      <a href="#followup">Follow-through</a>
       <a href="https://github.com/amlakbekaluachule/MeetSync" target="_blank" rel="noopener">GitHub</a>
     </nav>
     <div class="nav-actions">
@@ -348,6 +349,27 @@
     </div>
   </section>
 
+
+  <!-- Follow-through -->
+  <section id="followup" class="section section-alt">
+    <div class="section-inner">
+      <p class="eyebrow">Follow-through</p>
+      <h2 class="section-title">Commitments, tracked.</h2>
+      <p class="section-sub">Action items pulled from the sample meeting, with owners and due
+        dates — the AI service&rsquo;s ActionItemTracker view. Aging is counted in calendar
+        days, so a DST weekend never makes an item look a day younger than it is.</p>
+
+      <div class="card">
+        <div class="toolbar toolbar-between">
+          <p id="aiSummary" class="hint" role="status"></p>
+          <label class="field">Show
+            <select id="aiFilter"></select>
+          </label>
+        </div>
+        <div id="aiList"></div>
+      </div>
+    </div>
+  </section>
 
   <!-- Profile -->
   <section id="profile" class="section" hidden>

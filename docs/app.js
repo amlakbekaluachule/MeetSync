@@ -647,8 +647,84 @@ function renderAll(){
   const best = renderSuggestions(slots);
   renderCalendar();
   renderAnalytics(best);
+  renderActionItems();
   renderParticipants();
 }
+
+/* ---------- action-item tracking (mirrors ai-service ActionItemTracker) ---------- */
+/* Sample commitments from the sample meeting. Dates are generated
+   relative to today so the aging buckets are always live; day
+   differences are calendar-day differences on ISO dates, which is
+   what keeps them exact across DST transitions. */
+const isoDay = offset => { const d=new Date(); d.setUTCDate(d.getUTCDate()+offset); return d.toISOString().slice(0,10); };
+const calDays = (fromISO, toISO) => Math.round((Date.parse(`${toISO}T00:00:00Z`)-Date.parse(`${fromISO}T00:00:00Z`))/86400000);
+let actionItems = [
+  { id:'ai1', task:'Send the revised forecast to Finance', owner:'Maya Chen',  due:isoDay(-4), created:isoDay(-11), done:false },
+  { id:'ai2', task:'Circulate the launch notes',           owner:'Liam Osei',  due:isoDay(-1), created:isoDay(-6),  done:false },
+  { id:'ai3', task:'Verify the staging deployment',       owner:'You (Host)', due:isoDay(0),  created:isoDay(-3),  done:false },
+  { id:'ai4', task:'Draft the onboarding checklist',       owner:'Sofia Rossi',due:isoDay(3),  created:isoDay(-2),  done:false },
+  { id:'ai5', task:'Book the customer interview panel',    owner:'Arjun Nair', due:isoDay(9),  created:isoDay(-1),  done:false },
+  { id:'ai6', task:'Update the pricing page copy',         owner:'Zoe Walker', due:null,       created:isoDay(-5),  done:false },
+  { id:'ai7', task:'Renew the analytics contract',         owner:'Maya Chen',  due:isoDay(-9), created:isoDay(-16), done:true },
+];
+function aiAnnotate(it, today){
+  const age=Math.max(0, calDays(it.created, today));
+  const until = it.due ? calDays(today, it.due) : null;
+  const bucket = it.done ? 'done' : until===null ? 'unscheduled' : until<0 ? 'overdue' : until===0 ? 'due-today' : until<=7 ? 'due-this-week' : 'later';
+  return { ...it, age, until, bucket };
+}
+function aiChip(a){
+  if(a.done) return '<span class="ai-chip">Done</span>';
+  if(a.until===null) return '<span class="ai-chip">No due date</span>';
+  if(a.until<0) return `<span class="ai-chip overdue">Overdue ${-a.until}d</span>`;
+  if(a.until===0) return '<span class="ai-chip today">Due today</span>';
+  if(a.until<=7) return `<span class="ai-chip">Due in ${a.until}d</span>`;
+  return `<span class="ai-chip">Due ${a.due}</span>`;
+}
+function renderActionItems(){
+  const list=$('#aiList'); if(!list) return;
+  const today=isoDay(0);
+  const all=actionItems.map(it=>aiAnnotate(it, today));
+  const open=all.filter(a=>!a.done), done=all.filter(a=>a.done);
+  const overdue=open.filter(a=>a.bucket==='overdue');
+  const oldest=open.reduce((m,a)=>Math.max(m,a.age),0);
+  $('#aiSummary').textContent =
+    `${open.length} open · ${overdue.length} overdue · oldest open item ${oldest} day${oldest===1?'':'s'} old · ${done.length} completed`;
+  const filter=$('#aiFilter');
+  if(!filter.options.length){
+    filter.innerHTML = '<option value="all">Everyone&rsquo;s open items</option><option value="overdue">Overdue only</option>' +
+      [...new Set(actionItems.map(i=>i.owner))].map(o=>`<option value="owner:${o}">${o}</option>`).join('') +
+      '<option value="done">Completed</option>';
+    filter.addEventListener('change', renderActionItems);
+  }
+  const mode=filter.value;
+  let rows;
+  if(mode==='done') rows=done;
+  else if(mode==='overdue') rows=overdue;
+  else if(mode.startsWith('owner:')) rows=open.filter(a=>a.owner===mode.slice(6));
+  else rows=open;
+  const groups=new Map();
+  for(const a of rows){ if(!groups.has(a.owner)) groups.set(a.owner, []); groups.get(a.owner).push(a); }
+  const ordered=[...groups.entries()].map(([owner,items])=>({
+    owner, items: items.sort((x,y)=>(x.until??Infinity)-(y.until??Infinity) || y.age-x.age),
+    overdueCount: items.filter(i=>i.bucket==='overdue').length,
+  })).sort((a,b)=>b.overdueCount-a.overdueCount || b.items.length-a.items.length);
+  list.innerHTML = ordered.length ? ordered.map(g=>
+    `<div class="ai-group"><h4>${g.owner} <span>· ${g.items.length} ${mode==='done'?'completed':'open'}${g.overdueCount?` · ${g.overdueCount} overdue`:''}</span></h4>` +
+    g.items.map(a=>
+      `<label class="ai-row ${a.done?'done':''}">
+        <input type="checkbox" data-ai="${a.id}" ${a.done?'checked':''} />
+        <span class="ai-task">${a.task}</span>
+        ${aiChip(a)}
+        <span class="ai-age">open ${a.age}d</span>
+      </label>`).join('') + '</div>').join('')
+    : '<p class="hint">Nothing here — everything in this view is done.</p>';
+}
+$('#aiList').addEventListener('change', e=>{
+  const box=e.target.closest('input[data-ai]'); if(!box) return;
+  const it=actionItems.find(i=>i.id===box.dataset.ai);
+  if(it){ it.done=box.checked; renderActionItems(); }
+});
 $('#durationSel').addEventListener('change', e=>{ state.duration=+e.target.value; renderAll(); });
 $('#prefSel').addEventListener('change', e=>{ state.pref=e.target.value; renderAll(); });
 $('#bufferChk').addEventListener('change', e=>{ state.buffer=e.target.checked; renderAll(); });
