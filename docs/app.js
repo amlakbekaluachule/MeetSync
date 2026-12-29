@@ -555,6 +555,57 @@ function renderAnalytics(best){
   const focus=Math.max(0, 40*60-minutes);
   $('#weekSummary').textContent =
     `${counts.reduce((a,b)=>a+b,0)} meetings · ${(minutes/60).toFixed(1)}h in meetings · ~${(focus/60).toFixed(1)}h focus time protected this week.`;
+  renderTalkTime();
+}
+
+/* ---------- talk-time analytics (mirrors ai-service TalkTimeAnalytics) ---------- */
+/* Sample transcript from a simulated design review. Sofia starts 2s
+   before the host finishes (an interruption); Arjun holds one
+   135-second turn (a monologue at the 2-minute threshold). */
+const SAMPLE_TALK = [
+  { name:'Maya Chen',  start:0,      end:45000 },
+  { name:'Liam Osei',  start:45000,  end:75000 },
+  { name:'You (Host)', start:75000,  end:90000 },
+  { name:'Sofia Rossi',start:88000,  end:120000 },
+  { name:'Arjun Nair', start:120000, end:255000 },
+  { name:'Zoe Walker', start:255000, end:285000 },
+  { name:'Maya Chen',  start:285000, end:330000 },
+];
+function analyzeTalkJs(segments, monologueMs=120000, graceMs=250){
+  const byName=new Map();
+  const statsFor=name=>{ if(!byName.has(name)) byName.set(name,{name,talkMs:0,turns:0,made:0,suffered:0,longest:0,monologues:0}); return byName.get(name); };
+  const ordered=[...segments].sort((a,b)=>a.start-b.start||b.end-a.end);
+  let floor=null, interruptions=0;
+  for(const seg of ordered){
+    const s=statsFor(seg.name), dur=Math.max(0,seg.end-seg.start);
+    s.talkMs+=dur; s.turns++; s.longest=Math.max(s.longest,dur);
+    if(dur>=monologueMs) s.monologues++;
+    if(floor && floor.name!==seg.name && seg.start>=floor.start && seg.start<floor.end-graceMs){
+      s.made++; statsFor(floor.name).suffered++; interruptions++;
+    }
+    if(!floor || seg.end>floor.end) floor=seg;
+  }
+  const speakers=[...byName.values()].sort((a,b)=>b.talkMs-a.talkMs);
+  const total=speakers.reduce((a,s)=>a+s.talkMs,0)||1;
+  speakers.forEach(s=>s.pct=Math.round(s.talkMs/total*1000)/10);
+  let balance=0;
+  if(speakers.length>1){ let h=0; for(const s of speakers){ const p=s.talkMs/total; if(p>0) h-=p*Math.log2(p); }
+    balance=Math.round(h/Math.log2(speakers.length)*1000)/10; }
+  const verdict = balance>=75?'balanced':balance>=45?'uneven':'dominated';
+  return { speakers, balance, verdict, interruptions,
+    monologues: speakers.filter(s=>s.monologues>0).map(s=>s.name) };
+}
+function renderTalkTime(){
+  const el=$('#talkChart'); if(!el) return;
+  const r=analyzeTalkJs(SAMPLE_TALK);
+  el.innerHTML=r.speakers.map(s=>
+    `<div class="bar-row talk-row"><span>${s.name}</span>
+      <span class="bar-track"><span class="bar-fill ${s.monologues?'hot':''}" style="display:block;width:${Math.max(3,s.pct)}%"></span></span>
+      <strong>${s.pct}%</strong>
+      <span class="talk-meta">${s.turns} turns${s.made?` · ${s.made} interruption${s.made>1?'s':''}`:''}${s.monologues?' · monologue':''}</span></div>`).join('');
+  $('#talkHealth').textContent =
+    `Balance score ${r.balance}/100 (${r.verdict}) · ${r.interruptions} interruption${r.interruptions===1?'':'s'} · ` +
+    (r.monologues.length?`monologue: ${r.monologues.join(', ')}`:'no monologues');
 }
 
 /* ---------- backend config (optional real backend) ---------- */

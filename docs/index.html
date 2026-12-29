@@ -327,6 +327,14 @@
           <div id="weekChart" class="week-chart"></div>
         </div>
         <div class="card">
+          <h3>Talk time &amp; meeting health</h3>
+          <p class="hint">From the sample meeting&rsquo;s transcript — the same analysis the
+            AI service runs (TalkTimeAnalytics). Overlaps past a 250&nbsp;ms grace count as interruptions;
+            single turns over 2 minutes are flagged as monologues.</p>
+          <div id="talkChart"></div>
+          <p id="talkHealth" class="health-summary"></p>
+        </div>
+        <div class="card">
           <h3>How the backend scales</h3>
           <ul class="scale-list">
             <li><strong>Stateless JWT services</strong> for API and AI scheduling, replicated behind a load balancer.</li>
