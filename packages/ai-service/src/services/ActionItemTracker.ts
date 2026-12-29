@@ -77,7 +77,24 @@ const DAY_MS = 86_400_000;
 function isoToUtcMs(iso: string): number {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!m) throw new Error(`Expected a YYYY-MM-DD date, got: ${iso}`);
-  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const ms = Date.UTC(year, month - 1, day);
+  // Date.UTC silently rolls overflow fields forward (2027-02-31
+  // becomes 2027-03-03, month 13 becomes next January). A due date
+  // that does not exist is an extraction/data bug; accepting the
+  // rolled-over date would quietly move a deadline by days. Reject
+  // anything that does not round-trip to the same calendar date.
+  const back = new Date(ms);
+  if (
+    back.getUTCFullYear() !== year ||
+    back.getUTCMonth() !== month - 1 ||
+    back.getUTCDate() !== day
+  ) {
+    throw new Error(`Expected a real YYYY-MM-DD calendar date, got: ${iso}`);
+  }
+  return ms;
 }
 
 /**
