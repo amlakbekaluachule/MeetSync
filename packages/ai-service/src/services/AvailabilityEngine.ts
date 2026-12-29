@@ -14,6 +14,12 @@
  * weeks where the US and EU change clocks on different dates the
  * transatlantic overlap window moves by an hour. All of that falls out
  * of evaluating offsets per instant.
+ *
+ * Working windows whose end is not after their start (22:00–06:00)
+ * wrap past local midnight: the window is anchored to the local date
+ * it starts on, which is the date that must be a working day, and a
+ * slot in the small hours is checked against the tail of the previous
+ * day's window as well as its own day's.
  */
 
 export interface BusyInterval {
@@ -63,13 +69,43 @@ export interface FindSlotsOptions {
 
 const DEFAULT_WORKING_DAYS = [1, 2, 3, 4, 5]; // Mon–Fri
 
-function parseHHMM(value: string): number {
+export function parseHHMM(value: string): number {
   const m = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
   if (!m) throw new Error(`Invalid "HH:MM" time: ${value}`);
   const h = Number(m[1]);
   const min = Number(m[2]);
   if (h > 23 || min > 59) throw new Error(`Invalid "HH:MM" time: ${value}`);
   return h * 60 + min;
+}
+
+/**
+ * Parse and validate busy intervals into epoch milliseconds.
+ *
+ * A busy interval that cannot be parsed, or whose end is not after
+ * its start, is a data bug upstream (usually a broken calendar
+ * sync). Throwing is deliberate: silently dropping the interval
+ * would treat the participant as free at that time and the engine
+ * would happily double-book them.
+ */
+export function parseBusyIntervals(
+  ownerId: string,
+  busy: BusyInterval[] | undefined
+): Array<{ start: number; end: number }> {
+  return (busy ?? []).map((b, i) => {
+    const start = new Date(b.start).getTime();
+    const end = new Date(b.end).getTime();
+    if (Number.isNaN(start) || Number.isNaN(end)) {
+      throw new Error(
+        `Invalid busy interval for ${ownerId} at index ${i}: "${b.start}" - "${b.end}"`
+      );
+    }
+    if (end <= start) {
+      throw new Error(
+        `Busy interval for ${ownerId} at index ${i} ends before it starts: "${b.start}" - "${b.end}"`
+      );
+    }
+    return { start, end };
+  });
 }
 
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
@@ -193,43 +229,158 @@ function prepare(p: ParticipantAvailability): PreparedParticipant {
     workStartMin: parseHHMM(p.workStart),
     workEndMin: parseHHMM(p.workEnd),
     workingDays: new Set(p.workingDays ?? DEFAULT_WORKING_DAYS),
-    busy: (p.busy ?? []).map((b) => ({
-      start: new Date(b.start).getTime(),
-      end: new Date(b.end).getTime(),
-    })),
+    busy: parseBusyIntervals(p.id, p.busy),
+  };
+}
+
+export type WindowCheck =
+  | { ok: true; dayProgress: number }
+  | { ok: false; reason: 'non-working-day' | 'outside-hours' };
+
+interface WindowSpec {
+  timeZone: string;
+  workStartMin: number;
+  workEndMin: number;
+  workingDays: Set<number>;
+}
+
+interface LocalDate {
+  year: number;
+  month: number;
+  day: number;
+  weekday: number;
+}
+
+/** Shift a local calendar date by whole days. Pure calendar math on
+ *  the date fields (via Date.UTC), so DST never distorts it. */
+function shiftLocalDate(date: LocalDate, deltaDays: number): LocalDate {
+  const t = new Date(Date.UTC(date.year, date.month - 1, date.day + deltaDays));
+  return {
+    year: t.getUTCFullYear(),
+    month: t.getUTCMonth() + 1,
+    day: t.getUTCDate(),
+    weekday: t.getUTCDay(),
   };
 }
 
 /**
+ * Check whether [startMs, endMs) lies entirely inside one of the
+ * participant's working windows, in instants rather than wall-clock
+ * minutes, so a window that contains a DST transition is measured in
+ * elapsed time and its boundaries are the real zoned instants.
+ *
+ * A window whose end is not after its start (e.g. 22:00–06:00) wraps
+ * past local midnight: it is anchored to the local date it *starts*
+ * on — that date must be a working day — and runs into the next
+ * calendar date. A slot in the small hours is therefore tested
+ * against both today's window and the tail of yesterday's.
+ */
+function checkWindowCore(w: WindowSpec, startMs: number, endMs: number): WindowCheck {
+  if (endMs <= startMs) return { ok: false, reason: 'outside-hours' };
+  const wraps = w.workEndMin <= w.workStartMin;
+  const startLocal = localParts(new Date(startMs), w.timeZone);
+  const startDate: LocalDate = {
+    year: startLocal.year,
+    month: startLocal.month,
+    day: startLocal.day,
+    weekday: startLocal.weekday,
+  };
+  const anchors = wraps ? [startDate, shiftLocalDate(startDate, -1)] : [startDate];
+
+  for (const anchor of anchors) {
+    if (!w.workingDays.has(anchor.weekday)) continue;
+    const windowStart = zonedTimeToUtc(
+      anchor.year,
+      anchor.month,
+      anchor.day,
+      Math.floor(w.workStartMin / 60),
+      w.workStartMin % 60,
+      w.timeZone
+    ).getTime();
+    const endDate = wraps ? shiftLocalDate(anchor, 1) : anchor;
+    const windowEnd = zonedTimeToUtc(
+      endDate.year,
+      endDate.month,
+      endDate.day,
+      Math.floor(w.workEndMin / 60),
+      w.workEndMin % 60,
+      w.timeZone
+    ).getTime();
+    if (startMs >= windowStart && endMs <= windowEnd) {
+      return {
+        ok: true,
+        dayProgress: (startMs - windowStart) / (windowEnd - windowStart),
+      };
+    }
+  }
+
+  // Diagnose the failure. A slot in the early hours of an overnight
+  // window belongs to the previous day's window, so its verdict rides
+  // on that day; anything else rides on the day the slot starts.
+  if (wraps && startLocal.minutesOfDay < w.workEndMin) {
+    const prev = shiftLocalDate(startDate, -1);
+    return {
+      ok: false,
+      reason: w.workingDays.has(prev.weekday) ? 'outside-hours' : 'non-working-day',
+    };
+  }
+  return {
+    ok: false,
+    reason: w.workingDays.has(startDate.weekday)
+      ? 'outside-hours'
+      : 'non-working-day',
+  };
+}
+
+/**
+ * Validate a participant's working window against a proposed slot.
+ * Shared by findOptimalSlots and ConflictResolver so both enforce
+ * exactly the same rules (timezone validity, strict "HH:MM" parsing,
+ * working days, overnight wrap) instead of diverging copies.
+ */
+export function checkWindow(
+  p: ParticipantAvailability,
+  startMs: number,
+  endMs: number
+): WindowCheck {
+  formatter(p.timeZone); // validate the zone eagerly, as prepare() does
+  return checkWindowCore(
+    {
+      timeZone: p.timeZone,
+      workStartMin: parseHHMM(p.workStart),
+      workEndMin: parseHHMM(p.workEnd),
+      workingDays: new Set(p.workingDays ?? DEFAULT_WORKING_DAYS),
+    },
+    startMs,
+    endMs
+  );
+}
+
+/**
  * Check whether [startMs, endMs) lies entirely inside the participant's
- * working window on a single local working day, and clear of busy time.
- * Returns the slot's dayProgress (start position within the workday)
- * or null when the slot is not viable for this participant.
+ * working window, and clear of busy time. Returns the slot's
+ * dayProgress (start position within the workday) or null when the
+ * slot is not viable for this participant.
  */
 function checkParticipant(
   p: PreparedParticipant,
   startMs: number,
   endMs: number
 ): number | null {
-  const tz = p.source.timeZone;
-  const startLocal = localParts(new Date(startMs), tz);
-  // End is exclusive; look at the last covered minute so a slot ending
-  // exactly at midnight belongs to the day it started on.
-  const endLocal = localParts(new Date(endMs - 60_000), tz);
-  if (
-    startLocal.year !== endLocal.year ||
-    startLocal.month !== endLocal.month ||
-    startLocal.day !== endLocal.day
-  ) {
-    return null; // crosses local midnight — not a single workday slot
-  }
-  if (!p.workingDays.has(startLocal.weekday)) return null;
-  if (startLocal.minutesOfDay < p.workStartMin) return null;
-  if (endLocal.minutesOfDay + 1 > p.workEndMin) return null;
+  const w = checkWindowCore(
+    {
+      timeZone: p.source.timeZone,
+      workStartMin: p.workStartMin,
+      workEndMin: p.workEndMin,
+      workingDays: p.workingDays,
+    },
+    startMs,
+    endMs
+  );
+  if (!w.ok) return null;
   const overlapsBusy = p.busy.some((b) => startMs < b.end && endMs > b.start);
   if (overlapsBusy) return null;
-  const span = p.workEndMin - p.workStartMin;
-  return span > 0 ? (startLocal.minutesOfDay - p.workStartMin) / span : 0;
+  return w.dayProgress;
 }
 
 /**
@@ -259,9 +410,28 @@ export function findOptimalSlots(
   if (participants.length === 0) return [];
   const duration = Math.max(5, options.durationMinutes || 30);
   const from = options.from ?? new Date();
+  if (Number.isNaN(from.getTime())) {
+    throw new Error(`Invalid "from" date: ${options.from}`);
+  }
+  // Validate the scan parameters before looping: a non-positive step
+  // makes the candidate cursor never advance (an infinite loop for
+  // negative values, a silently empty result for zero), and non-finite
+  // values degrade to silent empty results. Fail loudly instead.
   const days = options.days ?? 14;
+  if (!Number.isFinite(days) || days < 0) {
+    throw new RangeError(`days must be a finite number >= 0, got ${options.days}`);
+  }
   const step = options.stepMinutes ?? 15;
-  const limit = options.limit ?? 10;
+  if (!Number.isFinite(step) || step < 1) {
+    throw new RangeError(
+      `stepMinutes must be a finite number >= 1, got ${options.stepMinutes}`
+    );
+  }
+  const limitRaw = options.limit ?? 10;
+  if (!Number.isFinite(limitRaw) || limitRaw < 0) {
+    throw new RangeError(`limit must be a finite number >= 0, got ${options.limit}`);
+  }
+  const limit = Math.floor(limitRaw);
 
   const prepared = participants.map(prepare);
   const durationMs = duration * 60_000;

@@ -23,9 +23,11 @@
  */
 
 import {
+  checkWindow,
   findOptimalSlots,
   formatLocal,
   localParts,
+  parseBusyIntervals,
   type ParticipantAvailability,
   type RankedSlot,
 } from './AvailabilityEngine';
@@ -56,50 +58,45 @@ export interface ResolveOptions {
   limit?: number;
 }
 
-function parseHHMM(value: string): number {
-  const [h, m] = value.split(':').map(Number);
-  return h * 60 + m;
-}
-
 function fmtMinutes(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-/** Diagnose one participant against the proposed slot. */
+/**
+ * Diagnose one participant against the proposed slot.
+ *
+ * The working-window rules come from AvailabilityEngine.checkWindow —
+ * the same code findOptimalSlots enforces — rather than a second,
+ * hand-copied implementation. The copy this replaces parsed "HH:MM"
+ * with a lax split(':') that turned malformed input into NaN, made
+ * every comparison false, and so reported a 03:00 proposal as viable
+ * for a participant whose workStart was "banana"; it also had no
+ * answer for overnight windows. Busy intervals go through the same
+ * validating parser the engine uses, so malformed calendar data
+ * throws here too instead of being silently treated as free time.
+ */
 function diagnose(
   p: ParticipantAvailability,
   startMs: number,
   endMs: number
 ): ParticipantConflict | null {
   const tz = p.timeZone;
-  const startLocal = localParts(new Date(startMs), tz);
-  const endLocal = localParts(new Date(endMs - 60_000), tz);
-  const workingDays = new Set(p.workingDays ?? [1, 2, 3, 4, 5]);
+  const busy = parseBusyIntervals(p.id, p.busy);
   const localDay = formatLocal(new Date(startMs), tz).slice(0, 10);
 
-  if (
-    startLocal.year !== endLocal.year ||
-    startLocal.month !== endLocal.month ||
-    startLocal.day !== endLocal.day
-  ) {
-    return {
-      participantId: p.id,
-      kind: 'outside-hours',
-      detail: `${p.id}: the slot crosses local midnight in ${tz} (${localDay})`,
-    };
-  }
-  if (!workingDays.has(startLocal.weekday)) {
+  const window = checkWindow(p, startMs, endMs);
+  if (!window.ok && window.reason === 'non-working-day') {
     return {
       participantId: p.id,
       kind: 'non-working-day',
       detail: `${p.id}: ${localDay} is not a working day in ${tz}`,
     };
   }
-  const workStart = parseHHMM(p.workStart);
-  const workEnd = parseHHMM(p.workEnd);
-  if (startLocal.minutesOfDay < workStart || endLocal.minutesOfDay + 1 > workEnd) {
+  if (!window.ok) {
+    const startLocal = localParts(new Date(startMs), tz);
+    const endLocal = localParts(new Date(endMs - 60_000), tz);
     return {
       participantId: p.id,
       kind: 'outside-hours',
@@ -108,10 +105,9 @@ function diagnose(
         `is outside ${p.workStart}–${p.workEnd} in ${tz}`,
     };
   }
-  const clash = (p.busy ?? []).find(
-    (b) => startMs < new Date(b.end).getTime() && endMs > new Date(b.start).getTime()
-  );
-  if (clash) {
+  const clashIndex = busy.findIndex((b) => startMs < b.end && endMs > b.start);
+  if (clashIndex >= 0) {
+    const clash = (p.busy ?? [])[clashIndex];
     return {
       participantId: p.id,
       kind: 'busy',
@@ -134,6 +130,11 @@ export function resolveConflicts(
 ): ConflictResolution {
   const startMs = new Date(proposedStart).getTime();
   if (Number.isNaN(startMs)) throw new Error(`Invalid proposed start: ${proposedStart}`);
+  // A non-positive duration makes endMs <= startMs, which the window
+  // check used to wave through as viable for any proposal.
+  if (!Number.isFinite(durationMinutes) || durationMinutes <= 0) {
+    throw new Error(`Invalid durationMinutes: ${durationMinutes}`);
+  }
   const endMs = startMs + durationMinutes * 60_000;
 
   const conflicts = participants

@@ -4,6 +4,7 @@ import { logger } from '../utils/logger';
 import { CalendarService } from './CalendarService';
 import {
   findOptimalSlots,
+  parseBusyIntervals,
   type ParticipantAvailability,
   type RankedSlot,
 } from './AvailabilityEngine';
@@ -42,17 +43,19 @@ export function findCommonSlots(
   now: Date = new Date()
 ): TimeSlot[] {
   const duration = Math.max(15, durationMinutes || 30);
-  const busy = availabilities.flatMap((a) =>
-    (a.busy || []).map((b) => ({ start: new Date(b.start).getTime(), end: new Date(b.end).getTime() }))
+  // Validated like the AvailabilityEngine path: a malformed busy
+  // interval throws instead of silently counting as free time.
+  const busy = availabilities.flatMap((a, i) =>
+    parseBusyIntervals(`availabilities[${i}]`, a.busy)
   );
   const slots: TimeSlot[] = [];
 
-  for (let day = 0; day < 7 && slots.length < 20; day++) {
+  for (let day = 0; day < 7; day++) {
     const date = new Date(now);
     date.setUTCDate(date.getUTCDate() + day);
     if (date.getUTCDay() === 0 || date.getUTCDay() === 6) continue; // skip weekends
 
-    for (let hour = 9; hour < 17 && slots.length < 20; hour++) {
+    for (let hour = 9; hour < 17; hour++) {
       for (const minute of [0, 30]) {
         const start = new Date(date);
         start.setUTCHours(hour, minute, 0, 0);
@@ -72,7 +75,13 @@ export function findCommonSlots(
       }
     }
   }
-  return slots.sort((a, b) => b.score - a.score || a.startTime.localeCompare(b.startTime));
+  // Cap AFTER ranking. The cap used to be applied in scan order
+  // (chronological) inside the loops, so the result filled up with
+  // early low-scored slots and higher-scored mid-morning slots later
+  // in the week were never even generated.
+  return slots
+    .sort((a, b) => b.score - a.score || a.startTime.localeCompare(b.startTime))
+    .slice(0, 20);
 }
 
 export class SchedulingService {

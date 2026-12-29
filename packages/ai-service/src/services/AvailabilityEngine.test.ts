@@ -192,6 +192,123 @@ test('mid-workday slots outrank edge-of-day slots', () => {
   assert.ok(best.score > edge.score);
 });
 
+test('a non-positive or non-finite stepMinutes throws instead of hanging or silently returning nothing', () => {
+  // stepMinutes < 0 made the candidate cursor run backwards forever
+  // (a hung request); stepMinutes = 0 silently returned no slots.
+  assert.throws(
+    () => findOptimalSlots([participant({})], { durationMinutes: 30, stepMinutes: 0 }),
+    RangeError
+  );
+  assert.throws(
+    () => findOptimalSlots([participant({})], { durationMinutes: 30, stepMinutes: -15 }),
+    RangeError
+  );
+  assert.throws(
+    () =>
+      findOptimalSlots([participant({})], {
+        durationMinutes: 30,
+        stepMinutes: Number.NaN,
+      }),
+    RangeError
+  );
+  assert.throws(
+    () => findOptimalSlots([participant({})], { durationMinutes: 30, days: Number.NaN }),
+    RangeError
+  );
+  assert.throws(
+    () =>
+      findOptimalSlots([participant({})], {
+        durationMinutes: 30,
+        from: new Date('not-a-date'),
+      }),
+    /Invalid "from" date/
+  );
+});
+
+test('unparseable or reversed busy intervals throw instead of being silently treated as free time', () => {
+  // Before this validation, a garbage busy interval parsed to NaN,
+  // every overlap comparison came back false, and the engine offered
+  // slots straight through the participant's (intended) busy block.
+  assert.throws(
+    () =>
+      findOptimalSlots(
+        [
+          participant({
+            busy: [{ start: 'not-a-date', end: '2027-01-04T10:00:00Z' }],
+          }),
+        ],
+        { durationMinutes: 30, from: new Date('2027-01-04T00:00:00Z'), days: 1 }
+      ),
+    /Invalid busy interval for p1/
+  );
+  assert.throws(
+    () =>
+      findOptimalSlots(
+        [
+          participant({
+            busy: [
+              { start: '2027-01-04T11:00:00Z', end: '2027-01-04T10:00:00Z' },
+            ],
+          }),
+        ],
+        { durationMinutes: 30, from: new Date('2027-01-04T00:00:00Z'), days: 1 }
+      ),
+    /ends before it starts/
+  );
+});
+
+test('overnight window 22:00-06:00 yields late-night and early-morning slots, none at midday', () => {
+  // Before overnight support, a wrapping window could never match:
+  // the slot had to start at/after 22:00 and end by 06:00 on the
+  // same local date, so night-shift participants got zero slots.
+  const slots = findOptimalSlots(
+    [participant({ id: 'night', timeZone: 'UTC', workStart: '22:00', workEnd: '06:00' })],
+    { durationMinutes: 60, from: new Date('2027-01-04T00:00:00Z'), days: 2, limit: 200 }
+  );
+  const starts = new Set(slots.map((s) => s.startTime));
+  assert.ok(starts.has('2027-01-04T22:00:00.000Z')); // window opens Monday 22:00
+  assert.ok(starts.has('2027-01-05T02:00:00.000Z')); // tail of Monday's window
+  assert.ok(starts.has('2027-01-05T05:00:00.000Z')); // last full hour, ends 06:00
+  assert.ok(!starts.has('2027-01-05T05:15:00.000Z')); // would end after 06:00
+  assert.ok(![...starts].some((s) => s.startsWith('2027-01-04T12:'))); // midday is outside
+});
+
+test('overnight window is anchored to the day it starts: Friday shift covers Saturday 02:00, Saturday night is off', () => {
+  // 2027-01-01 is a Friday; default working days are Mon-Fri.
+  const slots = findOptimalSlots(
+    [participant({ id: 'night', timeZone: 'UTC', workStart: '22:00', workEnd: '06:00' })],
+    { durationMinutes: 60, from: new Date('2027-01-01T00:00:00Z'), days: 3, limit: 200 }
+  );
+  const starts = new Set(slots.map((s) => s.startTime));
+  assert.ok(starts.has('2027-01-02T02:00:00.000Z')); // Sat 02:00 = tail of Friday's window
+  assert.ok(!starts.has('2027-01-02T23:00:00.000Z')); // no window starts on Saturday
+  assert.ok(!starts.has('2027-01-03T02:00:00.000Z')); // Sun 02:00 = tail of Saturday's (non-)window
+});
+
+test('overnight window across spring-forward is measured in elapsed time', () => {
+  // America/New_York springs forward 2027-03-14: 02:00 EST jumps to
+  // 03:00 EDT. The Sat 22:00 - Sun 06:00 window is 7 elapsed hours,
+  // not 8 wall-clock hours.
+  const slots = findOptimalSlots(
+    [
+      participant({
+        id: 'night',
+        timeZone: 'America/New_York',
+        workStart: '22:00',
+        workEnd: '06:00',
+        workingDays: [6], // Saturdays only
+      }),
+    ],
+    { durationMinutes: 60, from: new Date('2027-03-13T00:00:00Z'), days: 2, limit: 200 }
+  );
+  const starts = new Set(slots.map((s) => s.startTime));
+  // 01:30 EST = 06:30 UTC; the slot runs through the gap, ending 03:30 EDT.
+  assert.ok(starts.has('2027-03-14T06:30:00.000Z'));
+  // Window closes 06:00 EDT = 10:00 UTC, so the last 60-min start is 09:00 UTC.
+  assert.ok(starts.has('2027-03-14T09:00:00.000Z'));
+  assert.ok(!starts.has('2027-03-14T09:30:00.000Z'));
+});
+
 test('ranking is deterministic for identical input', () => {
   const input: ParticipantAvailability[] = [
     participant({ id: 'ny' }),
