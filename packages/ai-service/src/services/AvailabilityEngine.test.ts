@@ -192,6 +192,71 @@ test('mid-workday slots outrank edge-of-day slots', () => {
   assert.ok(best.score > edge.score);
 });
 
+test('a non-positive or non-finite stepMinutes throws instead of hanging or silently returning nothing', () => {
+  // stepMinutes < 0 made the candidate cursor run backwards forever
+  // (a hung request); stepMinutes = 0 silently returned no slots.
+  assert.throws(
+    () => findOptimalSlots([participant({})], { durationMinutes: 30, stepMinutes: 0 }),
+    RangeError
+  );
+  assert.throws(
+    () => findOptimalSlots([participant({})], { durationMinutes: 30, stepMinutes: -15 }),
+    RangeError
+  );
+  assert.throws(
+    () =>
+      findOptimalSlots([participant({})], {
+        durationMinutes: 30,
+        stepMinutes: Number.NaN,
+      }),
+    RangeError
+  );
+  assert.throws(
+    () => findOptimalSlots([participant({})], { durationMinutes: 30, days: Number.NaN }),
+    RangeError
+  );
+  assert.throws(
+    () =>
+      findOptimalSlots([participant({})], {
+        durationMinutes: 30,
+        from: new Date('not-a-date'),
+      }),
+    /Invalid "from" date/
+  );
+});
+
+test('unparseable or reversed busy intervals throw instead of being silently treated as free time', () => {
+  // Before this validation, a garbage busy interval parsed to NaN,
+  // every overlap comparison came back false, and the engine offered
+  // slots straight through the participant's (intended) busy block.
+  assert.throws(
+    () =>
+      findOptimalSlots(
+        [
+          participant({
+            busy: [{ start: 'not-a-date', end: '2027-01-04T10:00:00Z' }],
+          }),
+        ],
+        { durationMinutes: 30, from: new Date('2027-01-04T00:00:00Z'), days: 1 }
+      ),
+    /Invalid busy interval for p1/
+  );
+  assert.throws(
+    () =>
+      findOptimalSlots(
+        [
+          participant({
+            busy: [
+              { start: '2027-01-04T11:00:00Z', end: '2027-01-04T10:00:00Z' },
+            ],
+          }),
+        ],
+        { durationMinutes: 30, from: new Date('2027-01-04T00:00:00Z'), days: 1 }
+      ),
+    /ends before it starts/
+  );
+});
+
 test('ranking is deterministic for identical input', () => {
   const input: ParticipantAvailability[] = [
     participant({ id: 'ny' }),

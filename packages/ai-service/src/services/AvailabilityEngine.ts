@@ -63,13 +63,43 @@ export interface FindSlotsOptions {
 
 const DEFAULT_WORKING_DAYS = [1, 2, 3, 4, 5]; // Mon–Fri
 
-function parseHHMM(value: string): number {
+export function parseHHMM(value: string): number {
   const m = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
   if (!m) throw new Error(`Invalid "HH:MM" time: ${value}`);
   const h = Number(m[1]);
   const min = Number(m[2]);
   if (h > 23 || min > 59) throw new Error(`Invalid "HH:MM" time: ${value}`);
   return h * 60 + min;
+}
+
+/**
+ * Parse and validate busy intervals into epoch milliseconds.
+ *
+ * A busy interval that cannot be parsed, or whose end is not after
+ * its start, is a data bug upstream (usually a broken calendar
+ * sync). Throwing is deliberate: silently dropping the interval
+ * would treat the participant as free at that time and the engine
+ * would happily double-book them.
+ */
+export function parseBusyIntervals(
+  ownerId: string,
+  busy: BusyInterval[] | undefined
+): Array<{ start: number; end: number }> {
+  return (busy ?? []).map((b, i) => {
+    const start = new Date(b.start).getTime();
+    const end = new Date(b.end).getTime();
+    if (Number.isNaN(start) || Number.isNaN(end)) {
+      throw new Error(
+        `Invalid busy interval for ${ownerId} at index ${i}: "${b.start}" - "${b.end}"`
+      );
+    }
+    if (end <= start) {
+      throw new Error(
+        `Busy interval for ${ownerId} at index ${i} ends before it starts: "${b.start}" - "${b.end}"`
+      );
+    }
+    return { start, end };
+  });
 }
 
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
@@ -193,10 +223,7 @@ function prepare(p: ParticipantAvailability): PreparedParticipant {
     workStartMin: parseHHMM(p.workStart),
     workEndMin: parseHHMM(p.workEnd),
     workingDays: new Set(p.workingDays ?? DEFAULT_WORKING_DAYS),
-    busy: (p.busy ?? []).map((b) => ({
-      start: new Date(b.start).getTime(),
-      end: new Date(b.end).getTime(),
-    })),
+    busy: parseBusyIntervals(p.id, p.busy),
   };
 }
 
@@ -259,9 +286,28 @@ export function findOptimalSlots(
   if (participants.length === 0) return [];
   const duration = Math.max(5, options.durationMinutes || 30);
   const from = options.from ?? new Date();
+  if (Number.isNaN(from.getTime())) {
+    throw new Error(`Invalid "from" date: ${options.from}`);
+  }
+  // Validate the scan parameters before looping: a non-positive step
+  // makes the candidate cursor never advance (an infinite loop for
+  // negative values, a silently empty result for zero), and non-finite
+  // values degrade to silent empty results. Fail loudly instead.
   const days = options.days ?? 14;
+  if (!Number.isFinite(days) || days < 0) {
+    throw new RangeError(`days must be a finite number >= 0, got ${options.days}`);
+  }
   const step = options.stepMinutes ?? 15;
-  const limit = options.limit ?? 10;
+  if (!Number.isFinite(step) || step < 1) {
+    throw new RangeError(
+      `stepMinutes must be a finite number >= 1, got ${options.stepMinutes}`
+    );
+  }
+  const limitRaw = options.limit ?? 10;
+  if (!Number.isFinite(limitRaw) || limitRaw < 0) {
+    throw new RangeError(`limit must be a finite number >= 0, got ${options.limit}`);
+  }
+  const limit = Math.floor(limitRaw);
 
   const prepared = participants.map(prepare);
   const durationMs = duration * 60_000;
