@@ -312,6 +312,10 @@ svg{fill:currentColor}
 .cost-controls input,.cost-controls select{width:100%}
 .cost-result{font-size:21px;font-weight:700;margin:18px 0 4px}
 .cost-result span{font-size:14px;font-weight:500;color:var(--secondary)}
+.outlook{font-size:12.5px;font-weight:600;border-radius:980px;padding:4px 11px;background:var(--bg-alt);color:var(--secondary);white-space:nowrap}
+.outlook-stable{background:#e6f4ea;color:var(--green)}
+.outlook-watch{background:#fdf0e0;color:#b25e09}
+.outlook-degrading{background:#fdecec;color:var(--red)}
 .week-chart{display:flex;align-items:flex-end;gap:12px;height:150px;margin-top:18px}
 .week-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:7px;height:100%;justify-content:flex-end}
 .week-col strong{font-size:14px}

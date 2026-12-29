@@ -500,6 +500,55 @@ $('#recBtn').addEventListener('click', ()=>{
   $('#recTimer').hidden=!state.recording; syncControlStates();
   toast(state.recording?'Recording started (simulated)':'Recording stopped (simulated)');
 });
+/* ---------- call-quality outlook (mirrors signaling QualityPredictor) ---------- */
+/* The simulated path emits one loss/jitter sample per second. The
+   outlook fits a least-squares trend to the last 12 samples and
+   projects 60 s ahead — the same model as the SFU predictor — so
+   "Simulate congestion" shows the warning landing while the call
+   still sounds fine. */
+const netSim = { congested:false, cticks:0, tick:0, loss:0.01, jitter:24, samples:[] };
+const mosOf = (loss,jitter) => Math.round(Math.min(4.5, Math.max(1, 4.4 - 18*loss - 0.01*Math.max(0, jitter-25)))*100)/100;
+function predictOutlookJs(samples, horizonMs=60000){
+  const lastS=samples[samples.length-1];
+  if(!lastS || samples.length<3)
+    return { outlook:'insufficient-data', currentMos: lastS?mosOf(lastS.loss,lastS.jitter):4.5, predictedMos: lastS?mosOf(lastS.loss,lastS.jitter):4.5 };
+  const used=samples.slice(-12), t0=used[0].at;
+  const xs=used.map(s=>(s.at-t0)/60000);
+  const fit=ys=>{ const n=xs.length, mx=xs.reduce((a,b)=>a+b,0)/n, my=ys.reduce((a,b)=>a+b,0)/n;
+    let num=0, den=0; for(let i=0;i<n;i++){ num+=(xs[i]-mx)*(ys[i]-my); den+=(xs[i]-mx)**2; }
+    const s=den>0?num/den:0; return t=> my + s*(t-mx); };
+  const projAt=(used[used.length-1].at - t0 + horizonMs)/60000;
+  const pLoss=Math.max(0, fit(used.map(s=>s.loss))(projAt));
+  const pJit=Math.max(0, fit(used.map(s=>s.jitter))(projAt));
+  const currentMos=mosOf(lastS.loss, lastS.jitter), predictedMos=mosOf(pLoss, pJit);
+  const drop=currentMos-predictedMos;
+  const outlook = predictedMos<3.5 && drop>=0.15 ? 'degrading' : (drop>=0.1 || (predictedMos<3.8 && drop>0)) ? 'watch' : 'stable';
+  return { outlook, currentMos, predictedMos };
+}
+function tickNetSim(){
+  netSim.tick++;
+  if(netSim.congested) netSim.cticks++;
+  const target = netSim.congested
+    ? { loss: Math.min(0.09, 0.012 + netSim.cticks*0.0035), jitter: Math.min(95, 24 + netSim.cticks*3.2) }
+    : { loss: 0.01, jitter: 24 };
+  const ease = netSim.congested ? 0.55 : 0.18;
+  netSim.loss = Math.max(0.002, netSim.loss + (target.loss-netSim.loss)*ease + (Math.random()-0.5)*0.0015);
+  netSim.jitter = Math.max(12, netSim.jitter + (target.jitter-netSim.jitter)*ease + (Math.random()-0.5)*1.6);
+  netSim.samples.push({ at: netSim.tick*1000, loss: netSim.loss, jitter: netSim.jitter });
+  if(netSim.samples.length>30) netSim.samples.shift();
+  const p=predictOutlookJs(netSim.samples);
+  const [bars,label] = p.currentMos>=4 ? [4,'Excellent'] : p.currentMos>=3.6 ? [3,'Good'] : p.currentMos>=3.0 ? [2,'Fair'] : [1,'Poor'];
+  $$('#netMeter .net-bars i').forEach((bar,i)=>bar.classList.toggle('on', i<bars));
+  $('#netLabel').textContent=label;
+  const pill=$('#qualityOutlook');
+  const names={ stable:'Stable', watch:'Watch', degrading:'Degrading', 'insufficient-data':'Warming up' };
+  pill.textContent=`Outlook: ${names[p.outlook]}`;
+  pill.className=`outlook outlook-${p.outlook}`;
+  pill.title = p.outlook==='insufficient-data'
+    ? 'Collecting quality samples…'
+    : `Now MOS ${p.currentMos.toFixed(2)} · projected in 60s: ${p.predictedMos.toFixed(2)} · loss ${(netSim.loss*100).toFixed(1)}%, jitter ${Math.round(netSim.jitter)} ms (trend projection, not a guarantee)`;
+}
+
 function startRoomSimulation(){
   clearRoomTimers();
   let speakerIdx=0, chatIdx=0, capIdx=0;
@@ -521,10 +570,7 @@ function startRoomSimulation(){
     if(state.selected.has(who)) addChat(who,text);
   }, 9000));
   roomTimers.push(setInterval(()=>{
-    const quality=[[4,'Excellent'],[3,'Good'],[2,'Fair']];
-    const [bars,label]=quality[Math.random()<0.7?0:Math.random()<0.7?1:2];
-    $$('#netMeter .net-bars i').forEach((bar,i)=>bar.classList.toggle('on', i<bars));
-    $('#netLabel').textContent=label;
+    tickNetSim();
     if(state.recording){
       const s=Math.floor((Date.now()-state.recStart)/1000);
       $('#recTime').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
@@ -754,6 +800,14 @@ function renderActionItems(){
       </label>`).join('') + '</div>').join('')
     : '<p class="hint">Nothing here — everything in this view is done.</p>';
 }
+$('#congestionBtn').addEventListener('click', ()=>{
+  netSim.congested=!netSim.congested;
+  if(netSim.congested) netSim.cticks=0;
+  const btn=$('#congestionBtn');
+  btn.setAttribute('aria-pressed', String(netSim.congested));
+  btn.textContent = netSim.congested ? 'Stop congestion sim' : 'Simulate congestion';
+  if(!state.room) toast('Join the demo room to watch the quality outlook react.');
+});
 $('#aiList').addEventListener('change', e=>{
   const box=e.target.closest('input[data-ai]'); if(!box) return;
   const it=actionItems.find(i=>i.id===box.dataset.ai);

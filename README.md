@@ -75,9 +75,9 @@ MeetSync is a microservices monorepo (npm workspaces):
 
 ## 🔬 Advanced systems
 
-Four subsystems go well beyond the starter feature set. Each is
+Seven subsystems go well beyond the starter feature set. Each is
 self-contained, dependency-light, and covered by deterministic tests
-(`npm test` — 78 checks across the workspaces, plus the 28-check
+(`npm test` — 115 checks across the workspaces, plus the 28-check
 `npm run smoke` end-to-end suite).
 
 ### SFU-lite media routing — `packages/signaling/src/sfu/`
@@ -106,6 +106,16 @@ self-contained, dependency-light, and covered by deterministic tests
   allocation with active-speaker priority and forward/drop accounting.
   Tests drive it with synthetic packet/RTT traces and verify layer
   switching when a subscriber's bandwidth collapses and recovers.
+- **Call-quality prediction** (`QualityPredictor.ts`): the estimator
+  and jitter buffer describe the present; this projects it. Recent
+  loss/jitter samples are fit with least-squares trends and projected
+  60 s ahead through a documented MOS model, yielding a
+  stable / watch / degrading outlook that fires while the call still
+  sounds acceptable — a steadily congesting path is flagged before
+  its MOS crosses the impairment line. It is a linear extrapolation
+  and says so: step changes (a Wi-Fi handover) are invisible to it.
+  The demo room shows the outlook next to the network meter, with a
+  "Simulate congestion" toggle driving the same model.
 
 ### Live transcription pipeline — `packages/ai-service/src/services/TranscriptionService.ts`
 Chunk-wise caption assembly (interim replacement, out-of-order final
