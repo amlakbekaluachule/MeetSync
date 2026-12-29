@@ -9,7 +9,7 @@
     "start": "node dist/index.js",
     "lint": "eslint src --ext .ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/services/SchedulingService.test.ts src/services/AvailabilityEngine.test.ts src/services/TranscriptionService.test.ts src/services/MeetingIntelligence.test.ts src/services/TranscriptSearch.test.ts src/services/ConflictResolver.test.ts src/services/TalkTimeAnalytics.test.ts src/services/ActionItemTracker.test.ts src/services/MeetingCost.test.ts"
+    "test": "tsx --test src/services/SchedulingService.test.ts src/services/AvailabilityEngine.test.ts src/services/TranscriptionService.test.ts src/services/MeetingIntelligence.test.ts src/services/TranscriptSearch.test.ts src/services/ConflictResolver.test.ts src/services/TalkTimeAnalytics.test.ts src/services/ActionItemTracker.test.ts src/services/MeetingCost.test.ts src/services/CalendarService.test.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",
