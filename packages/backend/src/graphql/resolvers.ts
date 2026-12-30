@@ -1,4 +1,5 @@
 import { verifyToken } from '../utils/auth';
+import { assertValidMeetingRange } from '../utils/meetingTime';
 import { prisma } from '../database';
 import { nanoid } from 'nanoid';
 import { GraphQLScalarType, Kind } from 'graphql';
@@ -243,6 +244,8 @@ export const resolvers = {
       const userId = getUserId(context);
       if (!userId) throw new Error('Unauthorized');
 
+      assertValidMeetingRange(new Date(startTime), new Date(endTime));
+
       const roomId = nanoid(12);
 
       return prisma.meeting.create({
@@ -323,6 +326,13 @@ export const resolvers = {
       });
 
       if (!meeting) throw new Error('Meeting not found or access denied');
+
+      // Validate the merged range: moving only the start past the
+      // existing end must fail just like an inverted create.
+      assertValidMeetingRange(
+        startTime ? new Date(startTime) : new Date(meeting.startTime),
+        endTime ? new Date(endTime) : new Date(meeting.endTime)
+      );
 
       return prisma.meeting.update({
         where: { id },
