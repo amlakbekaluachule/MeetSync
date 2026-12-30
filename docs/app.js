@@ -17,6 +17,12 @@ const TEAM = [
 ];
 const avatarHtml = (m, cls='avatar') =>
   `<span class="${cls}" style="background:${m.avatar}" aria-hidden="true">${m.initials}</span>`;
+/* Escape user-entered text before it goes into innerHTML. Meeting
+   titles and room codes are typed by the user and persisted in
+   localStorage; interpolating them raw made a title like
+   `<img src=x onerror=...>` execute on every calendar render. */
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 const state = {
   selected: new Set(TEAM.map(m => m.id)),
   duration: 30, pref: 'balanced', buffer: false,
@@ -285,9 +291,9 @@ function renderCalendar(){
         const top = ((s.getUTCHours()+s.getUTCMinutes()/60)-CAL_START_HOUR)*PX_PER_HOUR;
         const height = Math.max(30,(e-s)/HOUR*PX_PER_HOUR-4);
         if(top < -height || top > (CAL_END_HOUR-CAL_START_HOUR)*PX_PER_HOUR) return;
-        html += `<div class="meeting" data-meeting="${m.id}" tabindex="0" role="button"
-          title="Join ${m.title} (${m.roomId})" style="top:${Math.max(0,top)}px;height:${height}px">
-          <strong>${m.title}</strong><span>${utcTime(s)}–${utcTime(e)} UTC · ${m.roomId}</span></div>`;
+        html += `<div class="meeting" data-meeting="${esc(m.id)}" tabindex="0" role="button"
+          title="Join ${esc(m.title)} (${esc(m.roomId)})" style="top:${Math.max(0,top)}px;height:${height}px">
+          <strong>${esc(m.title)}</strong><span>${utcTime(s)}–${utcTime(e)} UTC · ${esc(m.roomId)}</span></div>`;
       });
     html += '</div>';
   });
@@ -310,7 +316,11 @@ function renderCalendar(){
     col.addEventListener('pointerdown', e => {
       if(e.target.closest('.meeting')) return;
       col.setPointerCapture(e.pointerId);
-      drag = { startMin: posToTime(e.clientY), el: document.createElement('div') };
+      const startMin = posToTime(e.clientY);
+      // Initialise top/bottom at pointerdown: a plain click with no
+      // pointermove used to leave them undefined, producing a NaN
+      // start/end and a meeting form that booked an Invalid Date.
+      drag = { startMin, el: document.createElement('div'), top: startMin, bottom: startMin + 30 };
       drag.el.className='meeting draft'; col.appendChild(drag.el);
     });
     col.addEventListener('pointermove', e => {
@@ -386,7 +396,7 @@ function joinRoom(code, title){
   syncControlStates();
   $('#roomTitle').textContent = title;
   $('#roomMeta').innerHTML =
-    `In room <strong>${code}</strong> · simulated participants · ` +
+    `In room <strong>${esc(code)}</strong> · simulated participants · ` +
     `<button class="btn btn-secondary btn-sm" id="copyCode" type="button">Copy room code</button>`;
   $('#copyCode').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(code); toast('Room code copied: '+code); }
@@ -1064,13 +1074,25 @@ function renderMyMeetings(){
   const list=[...state.meetings].sort((a,b)=>new Date(a.start)-new Date(b.start));
   $('#myMeetingsList').innerHTML = list.length ? list.map(m=>{
     const s=new Date(m.start);
-    return `<li><span class="who"><strong>${m.title}</strong>
-      <span>${dayLabel(s)} ${dateLabel(s)} · ${utcTime(s)} UTC · ${fmtLocal(s,userTimezone())} your time · ${m.roomId}</span></span>
-      <button class="btn btn-secondary btn-sm" type="button" data-join="${m.roomId}" data-title="${m.title}">Join</button></li>`;
+    return `<li><span class="who"><strong>${esc(m.title)}</strong>
+      <span>${dayLabel(s)} ${dateLabel(s)} · ${utcTime(s)} UTC · ${fmtLocal(s,userTimezone())} your time · ${esc(m.roomId)}</span></span>
+      <button class="btn btn-secondary btn-sm" type="button" data-join="${esc(m.roomId)}" data-title="${esc(m.title)}">Join</button>
+      <button class="btn btn-text btn-sm" type="button" data-cancel="${esc(m.id)}">Cancel</button></li>`;
   }).join('') : '<li class="hint">No meetings yet. Book one from the scheduler.</li>';
   $$('#myMeetingsList [data-join]').forEach(b=>b.addEventListener('click', ()=>{
     joinRoom(b.dataset.join, b.dataset.title);
     document.getElementById('room').scrollIntoView({behavior:'smooth'});
+  }));
+  $$('#myMeetingsList [data-cancel]').forEach(b=>b.addEventListener('click', ()=>{
+    const m = state.meetings.find(x=>x.id===b.dataset.cancel);
+    if(!m) return;
+    state.meetings = state.meetings.filter(x=>x.id!==m.id);
+    persist();
+    if(state.room && state.room.code===m.roomId) leaveRoom();
+    toast(`Cancelled "${m.title}"`);
+    // renderCalendar is wrapped (bottom of file) to also refresh
+    // this list when signed in; calling both here would recurse.
+    renderCalendar(); renderAnalytics();
   }));
 }
 $('#profileForm').addEventListener('submit', e=>{
