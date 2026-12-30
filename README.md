@@ -46,6 +46,7 @@ calendar, and a simulated video room. Simulated participants, real scheduling lo
 | 📅 | **Calendar integration** | Google Calendar sync (Outlook connection model included) |
 | 🔐 | **Enterprise auth** | Secure authentication with user and room management |
 | 📊 | **GraphQL + REST APIs** | Apollo GraphQL alongside REST for meetings, users, and calendar |
+| 🔁 | **Meeting lifecycle** | REST reschedule (host-only), cancel-as-status, and participant RSVP; REST and GraphQL share one time-range validator (end after start, ≤ 24 h) |
 
 ---
 
@@ -77,7 +78,7 @@ MeetSync is a microservices monorepo (npm workspaces):
 
 Seven subsystems go well beyond the starter feature set. Each is
 self-contained, dependency-light, and covered by deterministic tests
-(`npm test` — 115 checks across the workspaces, plus the 28-check
+(`npm test` — 144 checks across the workspaces, plus the 36-check
 `npm run smoke` end-to-end suite).
 
 ### SFU-lite media routing — `packages/signaling/src/sfu/`
