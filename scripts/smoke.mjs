@@ -150,6 +150,62 @@ async function main() {
   const room = await json(`${API}/api/meetings/room/${roomId}`, { headers: authB });
   check('room lookup by roomId', room.status === 200 && room.body.title === 'Smoke Meeting');
 
+  // --- Meeting lifecycle: validation, reschedule, RSVP, cancel ---
+  const inverted = await json(`${API}/api/meetings`, {
+    method: 'POST',
+    headers: authA,
+    body: JSON.stringify({ title: 'Backwards', startTime: endTime, endTime: startTime }),
+  });
+  check('create with end before start rejected', inverted.status === 400, JSON.stringify(inverted.body));
+  const meetingId = created.body.id;
+  const bobPatch = await json(`${API}/api/meetings/${meetingId}`, {
+    method: 'PATCH',
+    headers: authB,
+    body: JSON.stringify({ title: 'Hijacked' }),
+  });
+  check('non-host reschedule rejected (404)', bobPatch.status === 404);
+  const newStart = new Date(Date.now() + 5400_000).toISOString();
+  const newEnd = new Date(Date.now() + 9000_000).toISOString();
+  const patched = await json(`${API}/api/meetings/${meetingId}`, {
+    method: 'PATCH',
+    headers: authA,
+    body: JSON.stringify({ title: 'Smoke Meeting (moved)', startTime: newStart, endTime: newEnd }),
+  });
+  check(
+    'host reschedules meeting',
+    patched.status === 200 && patched.body.title === 'Smoke Meeting (moved)' && patched.body.startTime === newStart,
+    JSON.stringify(patched.body)
+  );
+  const badPatch = await json(`${API}/api/meetings/${meetingId}`, {
+    method: 'PATCH',
+    headers: authA,
+    body: JSON.stringify({ startTime: new Date(Date.now() + 9900_000).toISOString() }),
+  });
+  check('reschedule moving start past end rejected', badPatch.status === 400);
+  const hostRsvp = await json(`${API}/api/meetings/${meetingId}/rsvp`, {
+    method: 'POST',
+    headers: authA,
+    body: JSON.stringify({ status: 'ACCEPTED' }),
+  });
+  check('host RSVP rejected', hostRsvp.status === 400);
+  const rsvp = await json(`${API}/api/meetings/${meetingId}/rsvp`, {
+    method: 'POST',
+    headers: authB,
+    body: JSON.stringify({ status: 'DECLINED' }),
+  });
+  check('participant RSVP recorded', rsvp.status === 200 && rsvp.body.status === 'DECLINED', JSON.stringify(rsvp.body));
+  const afterRsvp = await json(`${API}/api/meetings/${meetingId}`, { headers: authA });
+  check(
+    'RSVP visible on the meeting',
+    afterRsvp.body.participants?.find((p) => p.userId === bob.body.user.id)?.status === 'DECLINED'
+  );
+  const cancelled = await json(`${API}/api/meetings/${meetingId}`, { method: 'DELETE', headers: authA });
+  check(
+    'host cancels meeting (status, not hard delete)',
+    cancelled.status === 200 && cancelled.body.status === 'CANCELLED',
+    JSON.stringify(cancelled.body)
+  );
+
   // --- GraphQL ---
   const gql = await json(`${API}/graphql`, {
     method: 'POST',

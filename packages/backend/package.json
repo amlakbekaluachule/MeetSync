@@ -12,7 +12,7 @@
     "migrate:dev": "prisma migrate dev",
     "seed": "tsx src/database/seed.ts",
     "lint": "eslint src --ext .ts",
-    "test": "tsx --test src/utils/auth.test.ts src/middleware/http.test.ts",
+    "test": "tsx --test src/utils/auth.test.ts src/middleware/http.test.ts src/utils/meetingTime.test.ts",
     "prisma:generate": "prisma generate"
   },
   "dependencies": {
