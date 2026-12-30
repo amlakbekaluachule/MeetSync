@@ -153,3 +153,20 @@ test('openItemsByPerson groups open items, worst offender first', () => {
   const priya = people[2];
   assert.deepEqual(priya.items.map((i) => i.id), ['d', 'e']); // due-date order
 });
+
+test('nonexistent calendar dates are rejected instead of rolled over', () => {
+  // Date.UTC(2027, 1, 31) is 2027-03-03: without round-trip validation
+  // a "Feb 31" due date silently moved the deadline by days.
+  assert.throws(() => calendarDaysBetween('2027-02-31', '2027-03-01'), /real YYYY-MM-DD/);
+  assert.throws(() => calendarDaysBetween('2027-01-01', '2027-13-01'), /real YYYY-MM-DD/);
+  assert.throws(() => calendarDaysBetween('2027-01-00', '2027-01-02'), /real YYYY-MM-DD/);
+  assert.throws(() => calendarDaysBetween('2027-04-31', '2027-05-01'), /real YYYY-MM-DD/);
+  // Leap day exists in 2028 but not in 2027.
+  assert.equal(calendarDaysBetween('2028-02-29', '2028-03-01'), 1);
+  assert.throws(() => calendarDaysBetween('2027-02-29', '2027-03-01'), /real YYYY-MM-DD/);
+  // And the rejection propagates to the report builders.
+  assert.throws(
+    () => agingReport([tracked({ id: 'bad', dueDate: '2027-02-31' })], TODAY),
+    /real YYYY-MM-DD/
+  );
+});
